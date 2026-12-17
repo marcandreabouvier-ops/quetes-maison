@@ -67,6 +67,8 @@ const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
 const isoWd=t=>{const g=new Date(t).getDay();return g===0?7:g};
 const ymd=t=>{const d=new Date(t);return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
 const isRec=q=>q.type==='daily'||q.type==='rec';
+const MULTI_DEF=['vaisselle','poub','jouets'];
+const isMulti=(id,q)=>isRec(q)&&(q.multi??MULTI_DEF.includes(id));
 function ago(t){const m=Math.round((Date.now()-t)/6e4);if(m<1)return'à l’instant';if(m<60)return`il y a ${m} min`;const h=Math.round(m/60);if(h<24)return`il y a ${h} h`;const d=Math.round(h/24);return d===1?'hier':`il y a ${d} j`}
 function dur(ms){if(ms<0)return'0 h';const h=Math.floor(ms/36e5),d=Math.floor(h/24);return d?`${d} j ${h%24} h`:`${h} h ${Math.floor(ms/6e4)%60} min`}
 const fmtDay=t=>{const d=dayStart(t),td=dayStart(Date.now());if(d===td+DAY)return'demain';return new Date(t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})};
@@ -213,16 +215,17 @@ async function undo(){
 /* ---------- rendu des listes ---------- */
 function qCard(id,q){
  const st=status(q),cat=CATS[q.c]||CATS.autre,sub=[];
- const doneToday=isRec(q)&&q.last&&q.last>=dayStart(Date.now());
+ const doneToday=isRec(q)&&q.last&&q.last>=dayStart(Date.now()),multi=isMulti(id,q);
  if(isRec(q)){
-  if(doneToday)sub.push(`fait par ${nm(q.lastBy)} ${ago(q.last)}`);
+  const today=doneToday?Object.values(S.logs).filter(l=>l.q===id&&l.at>=dayStart(Date.now())):[];
+  if(doneToday){sub.push(today.length>1?`fait ${today.length} fois aujourd’hui (${[...new Set(today.map(l=>nm(l.m)))].join(', ')})`:`fait par ${nm(q.lastBy)} ${ago(q.last)}`);if(multi)sub.push('refaisable')}
   else if(st.due)sub.push(st.never?'À faire':st.over>0?`En retard de ${st.over} j`:'Aujourd’hui');
   else sub.push('Prochaine : '+fmtDay(st.next));
   if(!doneToday&&q.last)sub.push(`dernière fois par ${nm(q.lastBy)} ${ago(q.last)}`);
  }else if(q.type==='timed'&&q.dl){sub.push(st.exp?'Temps écoulé, sans bonus':`Reste ${dur(q.dl-Date.now())}, bonus +50 %`)}
  if(q.type==='main'&&q.steps&&q.steps.length)sub.push(`${q.steps.filter(s=>s.d).length}/${q.steps.length} étapes`);
  return`<div class="q${doneToday?' done':''}${st.over>0?' late':''}" data-id="${esc(id)}" style="--cc:${cat[1]}">
- <button class="chk" data-act="do" aria-label="Valider ${esc(q.t)}">${doneToday?'✓':''}</button>
+ <button class="chk${doneToday&&multi?' again':''}" data-act="do" aria-label="${doneToday&&multi?'Refaire':'Valider'} ${esc(q.t)}">${doneToday?(multi?'+1':'✓'):''}</button>
  <button class="qb" data-act="open"><b>${esc(q.t)}</b><small>${esc([cat[0],...sub].join(' · '))}</small></button>
  <span class="xp xp-${SZ[q.sz]?q.sz:'S'}" title="${esc(SZ[q.sz]?.l||'Petite')} quête">+${SZ[q.sz]?.xp||10}</span></div>`;
 }
@@ -281,7 +284,7 @@ function questModal(id){
  if(q.done)when=`Terminée par ${nm(q.doneBy)} ${ago(q.doneAt)}.`;
  openModal(`<h2 id="mt">${esc(q.t)}</h2><p class="note">${esc(info.join(' · '))}</p><p>${esc(when)}</p>${steps}
  <h3>Historique</h3>${hist.length?`<ul class="hist">${hist.map(l=>`<li>${esc(nm(l.m))}, ${esc(new Date(l.at).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}, +${Number(l.xp)||0} XP</li>`).join('')}</ul>`:'<p class="note">Pas encore faite sur les 40 derniers jours.</p>'}
- <div class="rowb">${q.done?'':`<button class="btn pri" data-act="domodal" data-id="${esc(id)}">Valider pour ${esc(nm(S.me))}</button>`}<button class="btn" data-act="edit" data-id="${esc(id)}">Modifier</button><button class="btn ghost" data-act="del" data-id="${esc(id)}">Supprimer</button></div>`);
+ <div class="rowb">${q.done||(isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q))?'':`<button class="btn pri" data-act="domodal" data-id="${esc(id)}">${isRec(q)&&q.last>=dayStart(Date.now())?'Refaire':'Valider'} pour ${esc(nm(S.me))}</button>`}<button class="btn" data-act="edit" data-id="${esc(id)}">Modifier</button><button class="btn ghost" data-act="del" data-id="${esc(id)}">Supprimer</button></div>`);
  $('#mbody').querySelectorAll('[data-step]').forEach(c=>c.addEventListener('change',()=>{const q2=clean(S.quests[id]);q2.steps[+c.dataset.step].d=c.checked;W.q(id,q2)}));
 }
 function toLocalInput(t){if(!t)return'';const d=new Date(t),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`}
@@ -294,7 +297,8 @@ function editModal(id){
  <label>Taille (l’XP gagnée)</label><div class="chips">${Object.entries(SZ).map(([k,s])=>`<label><input type="radio" name="sz" value="${k}" ${k===q.sz?'checked':''}>${s.l} · ${s.xp} XP</label>`).join('')}</div>
  <div id="f_rec"><label for="f_ev">Revient tous les … jours</label><input id="f_ev" type="number" name="every" min="1" max="90" value="${q.every||1}">
  <label>Ou seulement certains jours</label><div class="chips">${WD.map((d,i)=>`<label><input type="checkbox" name="wd" value="${i+1}" ${(q.wd||[]).includes(i+1)?'checked':''}>${d}</label>`).join('')}</div>
- <p class="note">Si des jours sont cochés, la quête revient ces jours-là (laisse 1 dans « tous les … jours »).</p></div>
+ <p class="note">Si des jours sont cochés, la quête revient ces jours-là (laisse 1 dans « tous les … jours »).</p>
+ <div class="chips" style="margin-top:10px"><label><input type="checkbox" name="multi" ${(id?isMulti(id,q):false)?'checked':''}>Peut se faire plusieurs fois par jour</label></div></div>
  <div id="f_tim"><label for="f_dl">Échéance</label><input id="f_dl" type="datetime-local" name="dl" value="${toLocalInput(q.dl)}"></div>
  <div id="f_main"><label for="f_st">Étapes, une par ligne</label><textarea id="f_st" name="steps">${esc((q.steps||[]).map(s=>s.t).join('\n'))}</textarea></div>
  <label for="f_c">Catégorie</label><select id="f_c" name="c">${opt(CATS,q.c)}</select>
@@ -307,7 +311,7 @@ function editModal(id){
   const fd=new FormData(f),type=fd.get('type');
   const n=id?clean(S.quests[id]):{ord:Object.keys(S.quests).length};
   n.t=String(fd.get('t')).trim().slice(0,80);n.type=type;n.sz=fd.get('sz')||'M';n.c=fd.get('c');n.z=fd.get('z');
-  if(isRec(n)){n.every=Math.max(1,Math.min(90,+fd.get('every')||1));n.wd=fd.getAll('wd').map(Number);if(n.wd.length)n.every=1}else{delete n.every;n.wd=[]}
+  if(isRec(n)){n.every=Math.max(1,Math.min(90,+fd.get('every')||1));n.wd=fd.getAll('wd').map(Number);if(n.wd.length)n.every=1;n.multi=fd.get('multi')==='on'}else{delete n.every;n.wd=[];delete n.multi}
   if(type==='timed'){const v=fd.get('dl');n.dl=v?new Date(v).getTime():Date.now()+3*DAY}else delete n.dl;
   if(type==='main'){const old=n.steps||[];n.steps=String(fd.get('steps')).split('\n').map(s=>s.trim()).filter(Boolean).slice(0,20).map(t=>({t,d:!!(old.find(o=>o.t===t)||{}).d}))}else delete n.steps;
   if(!n.t)return;
@@ -401,7 +405,7 @@ function statsModal(per='w'){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-act]');if(!b)return;
  const a=b.dataset.act,card=b.closest('[data-id]'),id=b.dataset.id||(card&&card.dataset.id);
- if(a==='do'){const q=S.quests[id];if(q&&isRec(q)&&q.last>=dayStart(Date.now())){questModal(id);return}hidePop();complete(id)}
+ if(a==='do'){const q=S.quests[id];if(q&&isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q)){questModal(id);return}hidePop();complete(id)}
  else if(a==='open'){hidePop();questModal(id)}
  else if(a==='domodal'){closeModal();complete(id)}
  else if(a==='edit')editModal(id);
