@@ -224,14 +224,14 @@ function qCard(id,q){
  return`<div class="q${doneToday?' done':''}${st.over>0?' late':''}" data-id="${esc(id)}" style="--cc:${cat[1]}">
  <button class="chk" data-act="do" aria-label="Valider ${esc(q.t)}">${doneToday?'✓':''}</button>
  <button class="qb" data-act="open"><b>${esc(q.t)}</b><small>${esc([cat[0],...sub].join(' · '))}</small></button>
- <span class="xp">+${SZ[q.sz]?.xp||10}</span></div>`;
+ <span class="xp xp-${SZ[q.sz]?q.sz:'S'}" title="${esc(SZ[q.sz]?.l||'Petite')} quête">+${SZ[q.sz]?.xp||10}</span></div>`;
 }
 function renderLists(){
  const A=active(),td=dayStart(Date.now());
  const day=A.filter(([,q])=>isRec(q)&&(status(q).due||(q.last&&q.last>=td)));
- day.sort((a,b)=>{const da=a[1].last>=td?1:0,db=b[1].last>=td?1:0;if(da!==db)return da-db;return(status(b[1]).over||0)-(status(a[1]).over||0)||(a[1].ord??99)-(b[1].ord??99)});
+ day.sort((a,b)=>{const da=a[1].last>=td?1:0,db=b[1].last>=td?1:0;if(da!==db)return da-db;return(status(b[1]).over||0)-(status(a[1]).over||0)||(SZ[b[1].sz]?.xp||10)-(SZ[a[1].sz]?.xp||10)||(a[1].ord??99)-(b[1].ord??99)});
  const later=A.filter(([,q])=>isRec(q)&&!status(q).due&&!(q.last&&q.last>=td)).sort((a,b)=>status(a[1]).next-status(b[1]).next);
- const one=t=>A.filter(([,q])=>q.type===t&&!q.done);
+ const one=t=>A.filter(([,q])=>q.type===t&&!q.done).sort((a,b)=>(SZ[b[1].sz]?.xp||10)-(SZ[a[1].sz]?.xp||10));
  const fill=(el,arr,empty)=>{$(el).innerHTML=arr.length?arr.map(([id,q])=>qCard(id,q)).join(''):`<p class="empty">${empty}</p>`};
  const loading=S.mode==='wait'||(S.mode==='db'&&!S.qOk&&!A.length);
  fill('#listDay',day,loading?'Chargement des quêtes…':A.length?'Tout est fait pour aujourd’hui. Bravo !':'Aucune quête pour l’instant. Crée la première !');
@@ -363,6 +363,20 @@ async function openChest(){
  <div class="rowb" style="justify-content:center">${dup?'':`<button class="btn pri" data-act="equip-close" data-id="${it.id}">Équiper</button>`}${p.chests?'<button class="btn gold" data-act="again">Coffre suivant</button>':''}</div>`;
  const pv=player(S.me);pv.eq={...pv.eq,[it.s]:it.id};drawAvatar($('#lootav'),pv,S.me);
 }
+function duel(per,since){
+ const ids=Object.keys(MEMBERS),L=Object.values(S.logs).filter(l=>l.at>=since);
+ const top=(arr,key)=>{const c={};arr.forEach(l=>{const k=key(l);if(k)c[k]=(c[k]||0)+1});const e=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];return e?{k:e[0],n:e[1]}:null};
+ const st=ids.map(id=>{const p=player(id),mine=L.filter(l=>l.m===id);return{id,p,lv:levelOf(p.xp),mine,xp:mine.reduce((a,l)=>a+(Number(l.xp)||0),0),fav:top(mine,l=>l.t),cat:top(mine,l=>CATS[l.c]?l.c:'autre'),
+  streak:p.streak.last===ymd(Date.now())||p.streak.last===ymd(Date.now()-DAY)?p.streak.n:0}});
+ const rows=[
+  ['Niveau',s=>s.lv,1],['XP au total',s=>s.p.xp,1],[per==='w'?'XP sur 7 jours':'XP sur 30 jours',s=>s.xp,1],[per==='w'?'Quêtes sur 7 jours':'Quêtes sur 30 jours',s=>s.mine.length,1],
+  ['Série en cours',s=>s.streak,1,' j'],['Meilleure série',s=>s.p.streak.best||0,1,' j'],['Badges et trophées',s=>s.p.badges.length,1],['Objets gagnés',s=>s.p.inv.length,1],['Coffres à ouvrir',s=>s.p.chests||0,0]];
+ const row=([l,f,cmp,u=''])=>{const v=st.map(f),mx=Math.max(...v);return`<div class="drow"><b class="${cmp&&v[0]>v[1]?'win':''}">${v[0]}${u}</b><span>${l}</span><b class="${cmp&&v[1]>v[0]?'win':''}">${v[1]}${u}</b>
+  <div class="dbar">${st.map((s,k)=>`<span style="justify-content:${k?'flex-start':'flex-end'}"><i style="width:${mx?100*v[k]/mx:0}%;background:${MEMBERS[s.id].color}"></i></span>`).join('')}</div></div>`};
+ const fav=s=>`<div class="fav" style="border-color:${MEMBERS[s.id].color}"><small class="note">${esc(nm(s.id))} fait le plus</small><b>${s.fav?esc(s.fav.k):'—'}</b><small class="note">${s.fav?`${s.fav.n} fois`:'Rien sur la période'}${s.cat?` · surtout ${esc(CATS[s.cat.k][0].toLowerCase())}`:''}</small></div>`;
+ return`<div class="duel"><div class="dhead">${st.map(s=>`<div><span class="avbox dav" data-fr="${s.id}"><canvas width="30" height="26" data-av="${s.id}"></canvas></span><b class="px">${esc(nm(s.id))}</b><small class="note">Niveau ${s.lv}</small></div>`).join('<span class="vs px">VS</span>')}</div>
+ ${rows.map(row).join('')}<div class="favs">${st.map(fav).join('')}</div></div>`;
+}
 function statsModal(per='w'){
  const since=dayStart(Date.now())-(per==='w'?6:29)*DAY;
  const L=Object.values(S.logs).filter(l=>l.at>=since);
@@ -372,12 +386,15 @@ function statsModal(per='w'){
  const pc=i=>all?Math.round(100*tot[i].xp/all):0;
  const split=(o,sum)=>ids.map(i=>{const w=sum?100*(o[i]||0)/sum:0;return w?`<i style="width:${w}%;background:${MEMBERS[i].color}">${w>=18?Math.round(w)+' %':''}</i>`:''}).join('');
  const bal=all?Math.abs(pc(ids[0])-50):0;
- openModal(`<h2 id="mt">Répartition des charges</h2><div class="seg"><button data-act="per" data-id="w" aria-pressed="${per==='w'}">7 derniers jours</button><button data-act="per" data-id="m" aria-pressed="${per==='m'}">30 derniers jours</button></div>
+ openModal(`<h2 id="mt">Répartition et duel</h2><div class="seg"><button data-act="per" data-id="w" aria-pressed="${per==='w'}">7 derniers jours</button><button data-act="per" data-id="m" aria-pressed="${per==='m'}">30 derniers jours</button></div>
+ ${duel(per,since)}<h3>Répartition des charges</h3>
  ${all?`<p class="px" style="font-size:20px;margin:12px 0 0">${bal<=10?'Charge bien partagée':`${nm(pc(ids[0])>50?ids[0]:ids[1])} porte la plus grosse part`}</p>
  <div class="split">${split(Object.fromEntries(ids.map(i=>[i,tot[i].xp])),all)}</div>
  <div class="big">${ids.map(i=>`<div style="border-left:8px solid ${MEMBERS[i].color}"><span>${esc(nm(i))}</span><b>${tot[i].xp} XP</b><small class="note">${tot[i].n} quête${tot[i].n>1?'s':''}</small></div>`).join('')}</div>
  <h3>Par catégorie</h3>${Object.entries(byC).sort((a,b)=>Object.values(b[1]).reduce((x,y)=>x+y,0)-Object.values(a[1]).reduce((x,y)=>x+y,0)).map(([c,o])=>{const s=Object.values(o).reduce((x,y)=>x+y,0);return`<div class="crow"><span>${esc(CATS[c][0])}</span><div class="split">${split(o,s)}</div><span class="note">${s} XP</span></div>`}).join('')}
  <p class="note">La charge est mesurée en XP : une grande quête pèse plus qu’une petite.</p>`:'<p class="empty" style="margin-top:12px">Aucune quête validée sur cette période pour l’instant.</p>'}`);
+ $('#mbody').querySelectorAll('[data-av]').forEach(c=>drawAvatar(c,player(c.dataset.av),c.dataset.av));
+ $('#mbody').querySelectorAll('[data-fr]').forEach(e=>frameStyle(e,player(e.dataset.fr)));
 }
 
 /* ---------- événements ---------- */
