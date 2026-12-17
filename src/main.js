@@ -603,7 +603,8 @@ function scene(D,f,hr,hov,marks){
  fy(.02,5.5,8.4,2.25,5.25,'#7a5a3e',1,I.buffet);fy(.025,5.58,8.32,2.33,5.17,'#f6cfc4',1,I.buffet);
  const gc=(r,c)=>{const ps=[];for(let k=0;k<22;k++){const t=k/22*Math.PI*2;ps.push(P(6.95+Math.cos(t)*r,.03,3.75+Math.sin(t)*r*.95))}poly(ps,c,1,I.buffet)};
  gc(1.15,'#23232b');gc(.92,'#8fd0f0');gc(.55,'#23232b');gc(.36,'#f6cfc4');
- poly([P(6.95,.035,3.75),P(8.25,.035,3.2),P(8.25,.035,4.3)],'#f6cfc4',1,I.buffet);
+ poly([P(6.95,.035,3.75),P(8.3,.035,3.85),P(8.3,.035,5.1),P(7.75,.035,5.1)],'#f6cfc4',1,I.buffet);
+ fy(.036,6.98,8.12,3.42,3.98,'#23232b',1,I.buffet);fy(.037,7.06,8.04,3.52,3.88,'#8fd0f0',1,I.buffet);
  fy(.02,8.85,10.05,0,4.55,'#ffffff',1,I.porte);fy(.03,9,9.9,0,4.4,'#f2ece3',1,I.porte);
  const hd=P(9.15,.04,2.1);rect(hd[0]-1,hd[1],3,1,'#b39a6a',1,I.porte);
  const wr=P(9.45,.04,3.3);el(wr[0],wr[1],4,4,'#3f7a4a',1,I.porte);el(wr[0],wr[1],2,2,'#f2ece3',1,I.porte);[[-3,0],[2,-3],[3,2],[-1,3]].forEach(([dx,dy])=>pt(wr[0]+dx,wr[1]+dy,K('#e0405a'),1,I.porte));
