@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Seuls les comptes Google de la famille lisent et écrivent.
+// Remplace les deux adresses ci-dessous dans la console Firebase (Firestore > Règles).
+// Elles ne sont volontairement pas écrites dans ce dépôt public.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isFamily() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in [
+          'ADRESSE_1@gmail.com',
+          'ADRESSE_2@gmail.com'
+        ];
+    }
+
+    // Lien compte Google -> membre de la famille : chacun écrit le sien.
+    match /users/{uid} {
+      allow read: if isFamily();
+      allow write: if isFamily() && request.auth.uid == uid;
+    }
+
+    match /{collection}/{id} {
+      allow read, write: if isFamily() && collection in ['quests', 'players', 'logs', 'meta'];
+    }
+  }
+}

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Quêtes de la maison</title>
+<meta name="description" content="Un jeu cozy en pixel art qui transforme les tâches de la maison en quêtes : XP, coffres, tenues, et un salon qui se range quand on s’y met.">
+<meta name="theme-color" content="#dff2ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2136" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Quêtes">
+<meta property="og:title" content="Quêtes de la maison">
+<meta property="og:description" content="Les tâches du foyer en quêtes de jeu vidéo, dans un salon en pixel art isométrique.">
+<meta property="og:image" content="/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+<header class="top">
+  <button class="who" id="who" aria-label="Changer de membre">
+    <span class="avbox" id="avbox"><canvas id="av" width="30" height="26"></canvas></span>
+    <span style="flex:1">
+      <b id="wname">Marc</b>
+      <small id="wlvl">Niveau 1</small>
+      <span class="bar"><i id="wxp"></i></span>
+      <small id="wxpt">0 / 100 XP</small>
+    </span>
+  </button>
+  <div class="gauge">
+    <div class="row"><span class="px" style="font-size:17px">Bien-être de la famille</span><b id="gval">–</b></div>
+    <div class="bar"><i id="gfill"></i></div>
+    <small id="gtxt" class="note">Calcul en cours</small>
+  </div>
+  <nav class="acts">
+    <button class="btn gold" id="bChest">Coffres<span class="pill" id="nChest">0</span></button>
+    <button class="btn" id="bProf">Profil</button>
+    <button class="btn" id="bStats">Répartition</button>
+  </nav>
+</header>
+
+<main class="grid">
+  <section class="side" id="left">
+    <h2>Quêtes du jour</h2>
+    <div id="listDay"><p class="empty">Chargement des quêtes…</p></div>
+    <button class="btn pri" id="addQ" style="width:100%;margin-top:6px">+ Nouvelle quête</button>
+  </section>
+
+  <section class="stage">
+    <div class="rooms" role="group" aria-label="Pièces">
+      <button aria-pressed="true">Salon et cuisine</button>
+      <button disabled>Chambres, bientôt</button>
+      <button disabled>Salle de bain, bientôt</button>
+    </div>
+    <div class="scene" id="scene">
+      <canvas id="cv" width="256" height="212" aria-label="Le salon et la cuisine en pixel art. Touche un objet pour voir ses quêtes."></canvas>
+      <div class="tip" id="tip" hidden></div>
+      <div class="pop" id="pop" hidden></div>
+    </div>
+    <div class="lightrow">
+      <span>Touche un objet de la pièce pour voir ses quêtes.</span>
+      <div class="seg" id="light" role="group" aria-label="Lumière">
+        <button data-l="auto" aria-pressed="true">Auto</button><button data-l="8">Matin</button><button data-l="13">Jour</button><button data-l="18.5">Soir</button><button data-l="22">Nuit</button>
+      </div>
+    </div>
+    <div class="feed"><span class="px" style="font-size:17px">Dernières actions</span><ul id="feed"></ul></div>
+  </section>
+
+  <section class="side" id="right">
+    <h2>Quêtes principales</h2><div id="listMain"></div>
+    <h2>À durée limitée</h2><div id="listTimed"></div>
+    <h2>Quêtes secondaires</h2><div id="listSide"></div>
+    <details id="laterBox"><summary id="laterSum">Plus tard</summary><div id="listLater"></div></details>
+  </section>
+</main>
+<p class="mode" id="mode"></p>
+
+<div class="modal" id="modal" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mt"><button class="x" id="mx" aria-label="Fermer">×</button><div id="mbody"></div></div></div>
+<div class="toast" id="toast" hidden></div>
+<div class="modal" id="gate" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="gt" id="gbody"></div></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
