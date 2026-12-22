@@ -20,6 +20,13 @@ service cloud.firestore {
       allow write: if isFamily() && request.auth.uid == uid;
     }
 
+    // Résumé des quêtes pour le widget Android, qui ne peut pas se connecter avec Google.
+    // Lisible par qui connaît l'adresse : titres et rythme des quêtes seulement (ni e-mail, ni heure, ni nom).
+    match /widget/etat {
+      allow read: if true;
+      allow write: if isFamily();
+    }
+
     match /{collection}/{id} {
       allow read, write: if isFamily() && collection in ['quests', 'players', 'logs', 'meta'];
     }

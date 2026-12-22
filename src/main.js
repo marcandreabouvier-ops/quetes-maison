@@ -262,7 +262,26 @@ function renderFeed(){
  $('#feed').innerHTML=L.length?L.map(l=>`<li><span class="dot" style="background:${MEMBERS[l.m]?.color||'#999'}"></span><span><b>${esc(nm(l.m))}</b> · ${esc(l.t)} · +${Number(l.xp)||0} XP · ${esc(ago(l.at))}</span></li>`).join(''):'<li class="note">Rien pour l’instant. La première quête validée apparaîtra ici.</li>';
 }
 function frameStyle(el,p){const f=ITEMS.find(i=>i.id===p.eq.frame);el.style.borderColor=f?f.c:'transparent';el.style.background=f&&f.id==='f_rainbow'?'linear-gradient(135deg,#ffd1e3,#d7f0ff,#e4ffd6)':''}
-function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refresh)S.refresh()}
+function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refresh)S.refresh();pubWidget()}
+
+/* ---------- résumé public pour le widget Android ----------
+   Le widget ne peut pas se connecter avec Google : il lit widget/etat, seul document lisible sans connexion.
+   Il ne contient que les quêtes (titre, rythme, jour de la dernière fois) et le nombre de quêtes faites par jour sur 7 jours.
+   Les heures sont arrondies au jour : pas d'heure, pas d'e-mail, pas de nom. */
+let pubT=0,pubLast='';
+function pubWidget(){
+ if(S.mode!=='db'||!S.qOk||!S.pOk||!S.db)return;
+ clearTimeout(pubT);pubT=setTimeout(()=>{
+  const since=dayStart(Date.now()-6*DAY),days={};
+  for(const l of Object.values(S.logs))if(l.at>=since){const d=dayStart(l.at);days[d]=(days[d]||0)+1}
+  const q=active().map(([id,x])=>({id,t:x.t,type:x.type,sz:x.sz||'S',every:x.every||1,wd:x.wd||[],z:x.z||'aucune',
+   last:x.last?dayStart(x.last):null,done:!!x.done,dl:x.dl||null,ord:x.ord??99,
+   steps:x.steps?[x.steps.filter(s=>s.d).length,x.steps.length]:null}));
+  const json=JSON.stringify({v:1,q,days});
+  if(json===pubLast)return;pubLast=json;
+  S.db.doc('widget/etat').set({json,at:dayStart(Date.now())}).catch(()=>{pubLast=''});
+ },4000);
+}
 
 /* ---------- toast ---------- */
 let tT=0;
