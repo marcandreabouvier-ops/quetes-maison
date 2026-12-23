@@ -1,5 +1,6 @@
 import './style.css';
 import { seedQuests } from './seed.js';
+import { burst, fireworks, floatText, buzz, banner } from './fx.js';
 import { hasCloud, watchUser, signIn, signOutUser, cloudDb } from './firebase.js';
 
 const $=s=>document.querySelector(s);
@@ -116,7 +117,7 @@ function startLocal(){
  let d=null;try{d=JSON.parse(ls.get('qm.local')||'null')}catch(e){}
  if(d&&d.quests){S.quests=d.quests;S.players=d.players||{};S.logs=d.logs||{}}
  else S.quests=seedQuests();
- S.qOk=S.pOk=true;
+ S.qOk=S.pOk=S.lOk=true;
  $('#mode').textContent=hasCloud?'Mode démo : les données restent dans ce navigateur.':'Mode local : les données restent dans ce navigateur.';
  renderAll();
 }
@@ -130,7 +131,7 @@ function startDb(db){
   if(!s.metadata.fromCache){S.qOk=true;clearTimeout(t);online();if(!s.docs.length)seedIfEmpty(db)}
   renderAll()},err));
  S.unsubs.push(db.collection('players').onSnapshot(s=>{S.players=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(!s.metadata.fromCache)S.pOk=true;renderAll()},err));
- S.unsubs.push(db.collection('logs').where('at','>=',Date.now()-40*DAY).onSnapshot(s=>{S.logs=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));renderAll()},err));
+ S.unsubs.push(db.collection('logs').where('at','>=',Date.now()-40*DAY).onSnapshot(s=>{S.logs=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(!s.metadata.fromCache)S.lOk=true;renderAll()},err));
 }
 async function seedIfEmpty(db){
  if(S.seedTried)return;S.seedTried=true;
@@ -172,10 +173,14 @@ setTimeout(boot,0);
 if('serviceWorker' in navigator&&import.meta.env.PROD)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
 
 /* ---------- action principale : valider ---------- */
-async function complete(id){
+const POWER={S:1,M:2,L:3,XL:4};
+const KEYS=5,GOAL=3;
+const todayLogs=(m,now=Date.now())=>Object.values(S.logs).filter(l=>l.m===m&&l.at>=dayStart(now));
+function originOf(el){if(el&&el.getBoundingClientRect){const r=el.getBoundingClientRect();if(r.width)return[r.left+r.width/2,r.top+r.height/2]}return[innerWidth/2,innerHeight/2]}
+async function complete(id,el){
  const q=S.quests[id];if(!q)return;
  if(S.mode==='db'&&!S.pOk){toast('Encore un instant, les profils se chargent.');return}
- const me=S.me,now=Date.now();
+ const me=S.me,now=Date.now(),[ox,oy]=originOf(el);
  const had=!!S.players[me],p0=S.players[me];
  const p=player(me);
  let mult=1;const notes=[];
@@ -183,10 +188,15 @@ async function complete(id){
  const td=ymd(now);let streakUp=false;
  if(p.streak.last!==td){p.streak.n=p.streak.last===ymd(now-DAY)?p.streak.n+1:1;p.streak.last=td;p.streak.best=Math.max(p.streak.best||0,p.streak.n);streakUp=true}
  const sb=Math.min(.2,(p.streak.n-1)*.02);if(sb>0){mult+=sb;notes.push(`série de ${p.streak.n} j`)}
- const xp=Math.round((SZ[q.sz]?.xp||10)*mult);
+ const crit=Math.random()<.1;if(crit){mult+=1;notes.push('coup critique')}
+ let xp=Math.round((SZ[q.sz]?.xp||10)*mult);
+ if(streakUp){xp+=10;notes.push('premier exploit du jour')}
+ const nToday=todayLogs(me,now).length+1,goal=nToday===GOAL;
+ if(goal){xp+=20;notes.push('objectif du jour')}
  const lv0=levelOf(p.xp);p.xp+=xp;const lv1=levelOf(p.xp);
  let ch=lv1-lv0;
- if((q.sz==='L'||q.sz==='XL')&&Math.random()<.2)ch++;
+ p.keys=(p.keys||0)+1;let keyChest=false;if(p.keys>=KEYS){p.keys=0;ch++;keyChest=true}
+ let surprise=false;if((q.sz==='L'||q.sz==='XL')&&Math.random()<.2){ch++;surprise=true}
  if(streakUp&&p.streak.n%7===0)ch++;
  p.chests+=ch;
  p.stats.n++;if(q.z)p.stats.z[q.z]=(p.stats.z[q.z]||0)+1;
@@ -196,16 +206,31 @@ async function complete(id){
  if(isRec(q)){q2.last=now;q2.lastBy=me}else{q2.done=true;q2.doneAt=now;q2.doneBy=me}
  const lid=uid();
  S.undo={qid:id,q:clean(q),pid:me,p:had?clean(p0):null,lid};
+ const dueBefore=dayQuestsLeft();
  try{
   await W.q(id,q2);await W.p(me,p);await W.log(lid,{q:id,t:q.t,m:me,xp,at:now,z:q.z||'',c:q.c||'autre',sz:q.sz||'S'});
  }catch(e){toast('Enregistrement impossible : '+(e&&e.code||'erreur'));return}
  sparkle(q.z);
+ /* effets : plus la quête est grosse, plus ça éclate */
+ const pw=POWER[q.sz]||1,cat=(CATS[q.c]||CATS.autre)[1];
+ burst(ox,oy,crit?pw+2:pw,crit?['#ffc94a','#fff3b0','#ff7a59','#ffffff']:[cat,'#ffc94a','#ffffff',MEMBERS[me].color]);
+ floatText(ox,oy-18,`+${xp} XP`,'#ffc94a',18+pw*3);
+ if(crit)setTimeout(()=>floatText(ox,oy-48,'Coup critique ×2 !','#ff7a59',22),180);
+ buzz(crit||pw>=3?[20,40,30]:18);
+ pulse('#wxp');pulse('#av');
+ if(ch){setTimeout(()=>{const b=$('#bChest');floatText(...originOf(b),`+${ch} coffre${ch>1?'s':''}`,'#ffc94a',20);pulse('#bChest')},500)}
+ const big=[];
+ if(lv1>lv0)big.push(()=>{fireworks(5);buzz([30,60,30,60,60]);banner(`Niveau ${lv1} !`,'Un coffre t’attend.','#ffc94a')});
+ if(nb.length)big.push(()=>{fireworks(2,['#b26bff','#ffc94a']);banner(nb.length>1?'Badges débloqués':'Badge débloqué',nb.map(b=>b.n).join(', '),'#b26bff')});
+ if(goal)big.push(()=>{fireworks(3,['#5fcf8a','#ffc94a']);banner('Objectif du jour atteint',`${GOAL} quêtes, +20 XP de bonus`,'#5fcf8a')});
+ if(dueBefore>0&&dayQuestsLeft()===0)big.push(()=>{fireworks(7);buzz([40,60,40,60,80]);banner('Journée parfaite !','Toutes les quêtes du jour sont faites.','#ff8fc6',3200)});
+ big.forEach((f,k)=>setTimeout(f,350+k*2900));
  let msg=`+${xp} XP pour ${nm(me)}`;if(notes.length)msg+=' ('+notes.join(', ')+')';
- if(lv1>lv0)msg+=` · Niveau ${lv1} !`;
- if(ch)msg+=` · ${ch>1?ch+' coffres':'un coffre'} à ouvrir`;
- if(nb.length)msg+=` · Badge : ${nb.map(b=>b.n).join(', ')}`;
+ if(keyChest)msg+=' · clé complète';else if(surprise)msg+=' · coffre surprise';
  toast(msg,true);
 }
+function dayQuestsLeft(){const td=dayStart(Date.now());return active().filter(([,q])=>isRec(q)&&status(q).due&&!(q.last&&q.last>=td)).length}
+function pulse(sel){const e=$(sel);if(!e)return;e.classList.remove('pulse');void e.offsetWidth;e.classList.add('pulse')}
 async function undo(){
  const u=S.undo;if(!u)return;S.undo=null;hideToast();
  try{await W.q(u.qid,u.q);if(u.p)await W.p(u.pid,u.p);else if(S.db)await S.db.doc('players/'+u.pid).delete();else{delete S.players[u.pid];saveLocal()}await W.logdel(u.lid)}catch(e){toast('Annulation impossible.')}
@@ -250,6 +275,9 @@ function renderTop(){
  $('#wlvl').textContent=`Niveau ${lv}`+(p.streak.n>1&&p.streak.last===ymd(Date.now())?` · série ${p.streak.n} j`:'');
  $('#wxp').style.width=Math.round(100*(p.xp-a)/(b-a))+'%';
  $('#wxpt').textContent=`${p.xp-a} / ${b-a} XP`;
+ const k=p.keys||0,nt=todayLogs(S.me).length;
+ $('#wkeys').innerHTML=`<span class="pips" aria-label="Clés : ${k} sur ${KEYS}">${Array.from({length:KEYS},(_,i)=>`<i class="${i<k?'on':''}"></i>`).join('')}</span> prochain coffre`;
+ $('#wgoal').innerHTML=`<span class="ring${nt>=GOAL?' full':''}" style="--g:${Math.min(1,nt/GOAL)}"></span> objectif du jour ${Math.min(nt,GOAL)}/${GOAL}`;
  $('#nChest').textContent=p.chests||0;
  frameStyle($('#avbox'),p);
  drawAvatar($('#av'),p,S.me);
@@ -262,7 +290,20 @@ function renderFeed(){
  $('#feed').innerHTML=L.length?L.map(l=>`<li><span class="dot" style="background:${MEMBERS[l.m]?.color||'#999'}"></span><span><b>${esc(nm(l.m))}</b> · ${esc(l.t)} · +${Number(l.xp)||0} XP · ${esc(ago(l.at))}</span></li>`).join(''):'<li class="note">Rien pour l’instant. La première quête validée apparaîtra ici.</li>';
 }
 function frameStyle(el,p){const f=ITEMS.find(i=>i.id===p.eq.frame);el.style.borderColor=f?f.c:'transparent';el.style.background=f&&f.id==='f_rainbow'?'linear-gradient(135deg,#ffd1e3,#d7f0ff,#e4ffd6)':''}
-function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refresh)S.refresh()}
+function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refresh)S.refresh();maybeWelcome()}
+/* À l'ouverture : ce que l'autre a fait pendant ton absence, puis les coffres qui attendent. */
+function maybeWelcome(){
+ if(S.welcomed||!S.pOk||!S.lOk||!S.me||S.mode==='wait')return;S.welcomed=true;
+ const key='qm.seen.'+S.me,seen=+(ls.get(key)||0),now=Date.now();ls.set(key,String(now));
+ const other=seen?Object.values(S.logs).filter(l=>l.m!==S.me&&l.at>seen):[];
+ setTimeout(()=>{
+  if(other.length){const by={};other.forEach(l=>{by[l.m]=by[l.m]||{n:0,xp:0};by[l.m].n++;by[l.m].xp+=Number(l.xp)||0});
+   const [m,v]=Object.entries(by).sort((a,b)=>b[1].n-a[1].n)[0];
+   banner(`${nm(m)} a assuré !`,`${v.n} quête${v.n>1?'s':''} depuis ta dernière visite · +${v.xp} XP`,MEMBERS[m]?.color||'#ffc94a',3400)}
+  const p=player(S.me);
+  if(p.chests>0)setTimeout(()=>{if($('#modal').hidden)chestModal()},other.length?3500:400);
+ },500);
+}
 
 /* ---------- toast ---------- */
 let tT=0;
@@ -344,7 +385,7 @@ function profModal(){
 async function setLook(k,v){if(S.mode==='db'&&!S.pOk)return;const p=player(S.me);p.look[k]=k==='hair'?v:+v;await W.p(S.me,p)}
 async function equip(id){if(S.mode==='db'&&!S.pOk)return;const it=ITEMS.find(i=>i.id===id),p=player(S.me);if(!it||!p.inv.includes(id))return;p.eq[it.s]=p.eq[it.s]===id?null:id;await W.p(S.me,p)}
 function chestModal(){
- const draw=()=>{const p=player(S.me);$('#mbody').innerHTML=`<h2 id="mt">Coffres de ${esc(nm(S.me))}</h2><div class="chest"><canvas id="chc" width="32" height="24"></canvas><p class="px" style="margin:0;font-size:20px">${p.chests||0} coffre${(p.chests||0)>1?'s':''} à ouvrir</p>
+ const draw=()=>{const p=player(S.me);$('#mbody').innerHTML=`<h2 id="mt">${p.chests?`${p.chests>1?p.chests+' coffres t’attendent':'Un coffre t’attend'}, ${esc(nm(S.me))} !`:`Coffres de ${esc(nm(S.me))}`}</h2><div class="chest"><canvas id="chc" width="32" height="24"></canvas><p class="px" style="margin:0;font-size:20px">${p.chests||0} coffre${(p.chests||0)>1?'s':''} à ouvrir</p>
  ${p.chests?'<button class="btn gold" data-act="open-chest">Ouvrir un coffre</button>':'<p class="note">On gagne un coffre à chaque niveau, parfois en finissant une grande quête, et tous les 7 jours de série.</p>'}<div id="loot"></div></div>
  <p class="note">Chances : commun 60 %, rare 28 %, épique 10 %, légendaire 2 %. Un objet en double donne 25 XP.</p>`;drawChest($('#chc'),false)};
  openModal('');draw();
@@ -358,9 +399,15 @@ async function openChest(){
  const pool=ITEMS.filter(i=>i.r===ri),it=pool[Math.floor(Math.random()*pool.length)];
  const dup=p.inv.includes(it.id);
  p.chests--;if(dup)p.xp+=25;else p.inv.push(it.id);
- await new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?0:1100));
+ const calm=matchMedia('(prefers-reduced-motion: reduce)').matches,wait=ms=>new Promise(r=>setTimeout(r,calm?0:ms));
+ buzz([15,80,15,80,15]);
+ await wait(1000);
+ c.style.setProperty('--glow',RAR[ri].c);c.classList.add('glow');
+ const tease=$('#loot');if(tease)tease.innerHTML=`<p class="px tease" style="color:${RAR[ri].c}">${['Ça s’ouvre…','Ça brille…','Ça brille très fort…','Une lumière dorée !'][ri]}</p>`;
+ await wait(ri?900:400);
  try{await W.p(S.me,p)}catch(e){toast('Le coffre n’a pas pu s’ouvrir.');return}
- c.classList.remove('shake');drawChest(c,true,RAR[ri].c);
+ c.classList.remove('shake','glow');drawChest(c,true,RAR[ri].c);
+ {const [x,y]=originOf(c);burst(x,y,ri+2,[RAR[ri].c,'#ffffff','#ffc94a']);if(ri>=2)fireworks(ri===3?7:3,[RAR[ri].c,'#ffc94a']);buzz(ri>=2?[40,50,40,50,90]:25)}
  const cnt=$('#mbody .chest .px');if(cnt)cnt.textContent=`${p.chests} coffre${p.chests>1?'s':''} à ouvrir`;const ob=$('[data-act="open-chest"]');if(ob)ob.remove();
  $('#loot').innerHTML=`<p class="reveal" style="color:${RAR[ri].c}">${RAR[ri].n} !</p><p style="margin:0"><b>${esc(it.n)}</b> · ${SLOTS[it.s].toLowerCase().replace(/s$/,'')}${dup?' (déjà obtenu : +25 XP)':''}</p>
  <canvas id="lootav" width="30" height="26" style="width:120px;height:104px;image-rendering:pixelated"></canvas>
@@ -405,9 +452,9 @@ function statsModal(per='w'){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-act]');if(!b)return;
  const a=b.dataset.act,card=b.closest('[data-id]'),id=b.dataset.id||(card&&card.dataset.id);
- if(a==='do'){const q=S.quests[id];if(q&&isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q)){questModal(id);return}hidePop();complete(id)}
+ if(a==='do'){const q=S.quests[id];if(q&&isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q)){questModal(id);return}hidePop();complete(id,b)}
  else if(a==='open'){hidePop();questModal(id)}
- else if(a==='domodal'){closeModal();complete(id)}
+ else if(a==='domodal'){closeModal();complete(id,b)}
  else if(a==='edit')editModal(id);
  else if(a==='del')delModal(id);
  else if(a==='delok'){W.qdel(id).then(()=>{closeModal();toast('Quête supprimée.')}).catch(()=>toast('Suppression impossible.'))}

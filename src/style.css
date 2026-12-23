@@ -131,3 +131,25 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 .q.done:has(.again){opacity:.85}
 .chk.again{background:var(--xp);font:800 15px Nunito,sans-serif}
 .chk.again:hover{background:var(--gold)}
+/* récompenses */
+.fx{position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:60}
+.meter{display:flex;align-items:center;gap:6px;margin-top:3px}
+.pips{display:inline-flex;gap:2px}.pips i{width:9px;height:9px;border:2px solid var(--line);border-radius:2px;background:var(--soft)}.pips i.on{background:var(--gold)}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(var(--xp) calc(var(--g)*360deg),var(--soft) 0);border:2px solid var(--line);flex:none}
+.ring.full{background:var(--xp)}
+.pulse{animation:pulse .6s ease-out}
+@keyframes pulse{0%{transform:scale(1)}35%{transform:scale(1.18)}100%{transform:scale(1)}}
+#wxp.pulse{animation:glowbar .9s ease-out}
+@keyframes glowbar{0%{filter:none}30%{filter:brightness(1.4) drop-shadow(0 0 4px var(--xp))}100%{filter:none}}
+.q.done .chk{animation:pop .35s ease-out}
+@keyframes pop{0%{transform:scale(.6)}60%{transform:scale(1.2)}100%{transform:scale(1)}}
+.banner{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);z-index:70;display:grid;gap:4px;text-align:center;
+ background:var(--panel);border:4px solid var(--line);border-radius:18px;box-shadow:6px 6px 0 var(--line);padding:18px 26px;max-width:min(92vw,520px);
+ animation:bin .45s cubic-bezier(.2,1.6,.4,1)}
+.banner b{font:700 clamp(28px,7vw,44px)/1.05 "Pixelify Sans",sans-serif;-webkit-text-stroke:1px var(--line)}
+.banner span{font-weight:700;color:var(--mut)}
+.banner.out{opacity:0;transform:translate(-50%,-60%);transition:.3s}
+@keyframes bin{0%{transform:translate(-50%,-50%) scale(.3);opacity:0}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+.chest canvas.glow{filter:drop-shadow(0 0 10px var(--glow)) drop-shadow(0 0 22px var(--glow));animation:sh .25s infinite}
+.tease{font-size:20px;margin:6px 0 0;animation:pulse .9s infinite}
+@media(prefers-reduced-motion:reduce){.banner{animation:none}}
