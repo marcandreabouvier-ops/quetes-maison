@@ -1,6 +1,6 @@
 import './style.css';
 import { seedQuests } from './seed.js';
-import { burst, fireworks, floatText, buzz, banner } from './fx.js';
+import { burst, fireworks, floatText, buzz, banner, setMode } from './fx.js';
 import { hasCloud, watchUser, signIn, signOutUser, cloudDb } from './firebase.js';
 
 const $=s=>document.querySelector(s);
@@ -62,6 +62,7 @@ const BADGES=[
  {id:'night',n:'Oiseau de nuit',d:'Une quête après 22 h',k:'b',f:p=>p.stats.night>=1}
 ];
 /* ---------- état ---------- */
+setMode(ls.get('qm.fx')||'auto');
 const S={quests:{},players:{},logs:{},me:MEMBERS[ls.get('qm.me')]?ls.get('qm.me'):'marc',db:null,mode:'wait',qOk:false,pOk:false,light:'auto',hover:0,undo:null};
 const nm=id=>MEMBERS[id]?.name||'Quelqu’un';
 const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
@@ -377,6 +378,8 @@ function profModal(){
   <h3>Apparence</h3><p class="note" style="margin:0 0 4px">Peau</p><div class="chips">${sw(SKIN,'skin')}</div>
   <p class="note" style="margin:8px 0 4px">Cheveux</p><div class="chips">${sw(HAIRC,'hc')}</div>
   <div class="seg" style="margin-top:8px">${Object.entries(HAIRS).map(([k,l])=>`<button type="button" data-look="hair" data-v="${k}" aria-pressed="${L.hair===k}">${l}</button>`).join('')}</div>
+  <h3>Effets visuels</h3><div class="seg">${[['auto','Auto'],['full','Complets'],['soft','Doux'],['off','Aucun']].map(([k,l])=>`<button type="button" data-act="fxmode" data-id="${k}" aria-pressed="${(ls.get('qm.fx')||'auto')===k}">${l}</button>`).join('')}</div>
+  <p class="note" style="margin:4px 0 0">Auto passe en doux si ton téléphone demande de réduire les animations. Réglage gardé sur cet appareil.</p>
   ${inv}<h3>Trophées et badges</h3><div class="bdg">${bd}</div>`;
   frameStyle($('#pfb'),p);drawAvatar($('#pav'),p,S.me);
  };
@@ -472,6 +475,7 @@ document.addEventListener('click',e=>{
  else if(a==='demo'){ls.set('qm.demo','1');hideGate();startLocal()}
  else if(a==='leavedemo'){ls.set('qm.demo','0');location.reload()}
  else if(a==='iam')pickMember(id);
+ else if(a==='fxmode'){ls.set('qm.fx',id);setMode(id);if(S.refresh)S.refresh();burst(...originOf(b),2)}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(b)setLook(b.dataset.look,b.dataset.v)});
 $('#mx').addEventListener('click',closeModal);

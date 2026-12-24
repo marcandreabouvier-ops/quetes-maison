@@ -2,7 +2,14 @@
 // Tout passe par un canvas plein écran posé au-dessus de la page, qui ne capte pas les clics.
 // Sous « réduire les animations », rien ne bouge : seuls les bandeaux s'affichent, sans mouvement.
 
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Niveau d'effets : 'full', 'soft' (moins de particules, pas de fusées ni de vibration), 'off'.
+// 'auto' = complet, ou doux si le téléphone demande de réduire les animations.
+let mode = 'auto';
+export function setMode(m) { mode = ['full', 'soft', 'off'].includes(m) ? m : 'auto'; }
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const level = () => (mode === 'off' ? 0 : mode === 'soft' ? 1 : mode === 'full' ? 2 : reduced() ? 1 : 2);
+const calm = () => level() === 0;
+const soft = () => level() === 1;
 const PAL = ['#ff7a59', '#ffc94a', '#5fcf8a', '#4f8fff', '#ff8fc6', '#b26bff', '#ffffff'];
 
 let cv, ctx, parts = [], texts = [], raf = 0, dpr = 1;
@@ -66,7 +73,8 @@ function burstAt(x, y, o = {}) {
 export function burst(x, y, power = 1, colors) {
   if (calm()) return;
   ensure();
-  burstAt(x, y, { n: 18 + power * 16, pow: 3.5 + power * 1.3, colors });
+  const k = soft() ? 0.45 : 1;
+  burstAt(x, y, { n: Math.round((18 + power * 16) * k), pow: (3.5 + power * 1.3) * (soft() ? 0.7 : 1), colors });
   kick();
 }
 
@@ -74,6 +82,11 @@ export function burst(x, y, power = 1, colors) {
 export function fireworks(count = 3, colors) {
   if (calm()) return;
   ensure();
+  if (soft()) { // pas de fusées : quelques gerbes douces au centre
+    for (let i = 0; i < Math.min(2, count); i++) burstAt(innerWidth * (0.35 + 0.3 * i), innerHeight * 0.35, { n: 26, pow: 4, colors, up: 0, g: 0.08 });
+    kick();
+    return;
+  }
   for (let i = 0; i < count; i++) {
     setTimeout(() => {
       const x = innerWidth * (0.15 + Math.random() * 0.7), h = innerHeight;
@@ -98,7 +111,7 @@ export function floatText(x, y, txt, color = '#ffc94a', size = 22) {
 
 /** Petite vibration sur les téléphones qui le permettent (Android). */
 export function buzz(pattern = 18) {
-  try { if (!calm() && navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* refusé : rien */ }
+  try { if (level() === 2 && navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* refusé : rien */ }
 }
 
 /** Grand bandeau au centre de l'écran (niveau, journée parfaite…). Se ferme seul ou au clic. */
