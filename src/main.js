@@ -63,7 +63,7 @@ const BADGES=[
 ];
 /* ---------- état ---------- */
 setMode(ls.get('qm.fx')||'auto');
-const S={quests:{},players:{},logs:{},me:MEMBERS[ls.get('qm.me')]?ls.get('qm.me'):'marc',db:null,mode:'wait',qOk:false,pOk:false,light:'auto',hover:0,undo:null};
+const S={quests:{},players:{},logs:{},meta:{},me:MEMBERS[ls.get('qm.me')]?ls.get('qm.me'):'marc',db:null,mode:'wait',qOk:false,pOk:false,light:'auto',hover:0,undo:null};
 const nm=id=>MEMBERS[id]?.name||'Quelqu’un';
 const dayStart=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()};
 const isoWd=t=>{const g=new Date(t).getDay();return g===0?7:g};
@@ -76,7 +76,27 @@ function dur(ms){if(ms<0)return'0 h';const h=Math.floor(ms/36e5),d=Math.floor(h/
 const fmtDay=t=>{const d=dayStart(t),td=dayStart(Date.now());if(d===td+DAY)return'demain';return new Date(t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})};
 function recText(q){if(!isRec(q))return'';if(q.wd&&q.wd.length){if(q.wd.length===7)return'Tous les jours';if(q.wd.join()==='1,2,3,4,5')return'En semaine';return'Chaque '+q.wd.map(d=>['lun.','mar.','mer.','jeu.','ven.','sam.','dim.'][d-1]).join(', ')}const e=q.every||1;return e===1?'Tous les jours':e===7?'Chaque semaine':e===14?'Toutes les deux semaines':e>=28&&e<=31?'Chaque mois':`Tous les ${e} jours`}
 
+/* ---------- mode vacances ----------
+ meta/pause = {from, by, past:[{from,to}]}. Pendant une pause, le temps du jeu est gelé au départ :
+ rien ne passe en retard, la maison reste comme on l'a laissée. Au retour, les échéances sont décalées
+ de la durée de l'absence, et les jours de pause ne cassent pas la série. */
+const pause=()=>S.meta.pause||{};
+const onPause=()=>!!pause().from;
+const gameNow=(now=Date.now())=>onPause()?Math.min(now,pause().from):now;
+const pauses=()=>[...(pause().past||[]),...(onPause()?[{from:pause().from,to:Infinity}]:[])];
+const dayPaused=t=>{const a=dayStart(t),b=a+DAY;return pauses().some(x=>x.from<b&&x.to>a)};
+const parseYmd=s=>{const[y,m,d]=String(s).split('-').map(Number);return y?new Date(y,m-1,d,12).getTime():0};
+/* La série continue si chaque jour entre la dernière quête et aujourd'hui était en pause. */
+function streakAlive(last,now=Date.now()){
+ if(!last)return false;if(last===ymd(now))return true;
+ let t=parseYmd(last)+DAY;const today=dayStart(now);
+ for(let k=0;dayStart(t)<today&&k<400;k++,t+=DAY)if(!dayPaused(t))return false;
+ return dayStart(t)>=today;
+}
+function pausedMs(a,b){return pauses().reduce((s,x)=>s+Math.max(0,Math.min(b,x.to)-Math.max(a,x.from)),0)}
+
 function status(q,now=Date.now()){
+ now=gameNow(now);
  const today=dayStart(now);
  if(!isRec(q)){
   if(q.done)return{due:false,done:true,dirt:0};
@@ -96,8 +116,9 @@ function wellbeing(){
  const zd=zoneDirt(),vals=Object.values(zd);
  const house=vals.length?1-vals.reduce((a,b)=>a+b,0)/vals.length:1;
  let exp=0;for(const[,q]of active())if(isRec(q))exp+=q.wd&&q.wd.length&&(q.every||1)===1?q.wd.length:7/(q.every||1);
- const since=Date.now()-7*DAY,done=Object.values(S.logs).filter(l=>l.at>=since).length;
- const reg=exp?Math.min(1,done/exp):1;
+ const now=Date.now(),since=now-7*DAY,done=Object.values(S.logs).filter(l=>l.at>=since).length;
+ const live=Math.max(0,1-pausedMs(since,now)/(7*DAY));exp*=live;
+ const reg=exp>=1?Math.min(1,done/exp):1;
  return Math.round(100*(.55*house+.45*reg));
 }
 function defPlayer(id){return{name:MEMBERS[id].name,xp:0,chests:1,inv:[],eq:{},look:id==='marc'?{skin:1,hair:'short',hc:0}:{skin:1,hair:'long',hc:1},stats:{n:0,z:{},timed:0,main:0,early:0,night:0},streak:{n:0,last:'',best:0},badges:[]}}
@@ -105,18 +126,19 @@ function player(id){const p=S.players[id];if(!p)return defPlayer(id);const d=def
 
 /* ---------- stockage ---------- */
 const clean=o=>JSON.parse(JSON.stringify(o));
-function saveLocal(){ls.set('qm.local',JSON.stringify({quests:S.quests,players:S.players,logs:Object.fromEntries(Object.entries(S.logs).sort((a,b)=>b[1].at-a[1].at).slice(0,600))}))}
+function saveLocal(){ls.set('qm.local',JSON.stringify({quests:S.quests,players:S.players,meta:S.meta,logs:Object.fromEntries(Object.entries(S.logs).sort((a,b)=>b[1].at-a[1].at).slice(0,600))}))}
 const W={
  async q(id,q){if(S.db)return S.db.doc('quests/'+id).set(clean(q));S.quests[id]=clean(q);saveLocal();renderAll()},
  async qdel(id){if(S.db)return S.db.doc('quests/'+id).delete();delete S.quests[id];saveLocal();renderAll()},
  async p(id,p){if(S.db)return S.db.doc('players/'+id).set(clean(p));S.players[id]=clean(p);saveLocal();renderAll()},
  async log(id,l){if(S.db)return S.db.doc('logs/'+id).set(clean(l));S.logs[id]=clean(l);saveLocal();renderAll()},
+ async meta(id,m){if(S.db)return S.db.doc('meta/'+id).set(clean(m));S.meta[id]=clean(m);saveLocal();renderAll()},
  async logdel(id){if(S.db)return S.db.doc('logs/'+id).delete();delete S.logs[id];saveLocal();renderAll()}
 };
 function startLocal(){
  if(S.mode!=='wait')return;S.mode='local';
  let d=null;try{d=JSON.parse(ls.get('qm.local')||'null')}catch(e){}
- if(d&&d.quests){S.quests=d.quests;S.players=d.players||{};S.logs=d.logs||{}}
+ if(d&&d.quests){S.quests=d.quests;S.players=d.players||{};S.logs=d.logs||{};S.meta=d.meta||{}}
  else S.quests=seedQuests();
  S.qOk=S.pOk=S.lOk=true;
  $('#mode').textContent=hasCloud?'Mode démo : les données restent dans ce navigateur.':'Mode local : les données restent dans ce navigateur.';
@@ -132,6 +154,7 @@ function startDb(db){
   if(!s.metadata.fromCache){S.qOk=true;clearTimeout(t);online();if(!s.docs.length)seedIfEmpty(db)}
   renderAll()},err));
  S.unsubs.push(db.collection('players').onSnapshot(s=>{S.players=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(!s.metadata.fromCache)S.pOk=true;renderAll()},err));
+ S.unsubs.push(db.collection('meta').onSnapshot(s=>{S.meta=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));renderAll()},()=>{}));
  S.unsubs.push(db.collection('logs').where('at','>=',Date.now()-40*DAY).onSnapshot(s=>{S.logs=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));if(!s.metadata.fromCache)S.lOk=true;renderAll()},err));
 }
 async function seedIfEmpty(db){
@@ -139,7 +162,7 @@ async function seedIfEmpty(db){
  try{const m=await db.doc('meta/seed').get();if(m.exists)return;
   await db.batchSet([...Object.entries(seedQuests()).map(([id,q])=>['quests/'+id,q]),['meta/seed',{at:Date.now()}]])}catch(e){}
 }
-function stopDb(){(S.unsubs||[]).forEach(u=>u());S.unsubs=[];S.db=null;S.quests={};S.players={};S.logs={};S.qOk=S.pOk=false;S.mode='wait'}
+function stopDb(){(S.unsubs||[]).forEach(u=>u());S.unsubs=[];S.db=null;S.quests={};S.players={};S.logs={};S.meta={};S.qOk=S.pOk=false;S.mode='wait'}
 
 /* ---------- connexion ---------- */
 function gate(kind,db){
@@ -187,7 +210,7 @@ async function complete(id,el){
  let mult=1;const notes=[];
  if(q.type==='timed'&&q.dl&&now<=q.dl){mult+=.5;notes.push('bonus chrono');p.stats.timed++}
  const td=ymd(now);let streakUp=false;
- if(p.streak.last!==td){p.streak.n=p.streak.last===ymd(now-DAY)?p.streak.n+1:1;p.streak.last=td;p.streak.best=Math.max(p.streak.best||0,p.streak.n);streakUp=true}
+ if(p.streak.last!==td){p.streak.n=streakAlive(p.streak.last,now)?p.streak.n+1:1;p.streak.last=td;p.streak.best=Math.max(p.streak.best||0,p.streak.n);streakUp=true}
  const sb=Math.min(.2,(p.streak.n-1)*.02);if(sb>0){mult+=sb;notes.push(`série de ${p.streak.n} j`)}
  const crit=Math.random()<.1;if(crit){mult+=1;notes.push('coup critique')}
  let xp=Math.round((SZ[q.sz]?.xp||10)*mult);
@@ -204,7 +227,7 @@ async function complete(id,el){
  const h=new Date(now).getHours();if(h<8&&h>=4)p.stats.early++;if(h>=22)p.stats.night++;if(q.type==='main')p.stats.main++;
  const nb=BADGES.filter(b=>!p.badges.includes(b.id)&&b.f(p));p.badges.push(...nb.map(b=>b.id));
  const q2=clean(q);
- if(isRec(q)){q2.last=now;q2.lastBy=me}else{q2.done=true;q2.doneAt=now;q2.doneBy=me}
+ if(isRec(q)){q2.last=now;q2.lastBy=me;delete q2.realLast}else{q2.done=true;q2.doneAt=now;q2.doneBy=me}
  const lid=uid();
  S.undo={qid:id,q:clean(q),pid:me,p:had?clean(p0):null,lid};
  const dueBefore=dayQuestsLeft();
@@ -247,7 +270,7 @@ function qCard(id,q){
   if(doneToday){sub.push(today.length>1?`fait ${today.length} fois aujourd’hui (${[...new Set(today.map(l=>nm(l.m)))].join(', ')})`:`fait par ${nm(q.lastBy)} ${ago(q.last)}`);if(multi)sub.push('refaisable')}
   else if(st.due)sub.push(st.never?'À faire':st.over>0?`En retard de ${st.over} j`:'Aujourd’hui');
   else sub.push('Prochaine : '+fmtDay(st.next));
-  if(!doneToday&&q.last)sub.push(`dernière fois par ${nm(q.lastBy)} ${ago(q.last)}`);
+  if(!doneToday&&q.last)sub.push(`dernière fois par ${nm(q.lastBy)} ${ago(q.realLast||q.last)}`);
  }else if(q.type==='timed'&&q.dl){sub.push(st.exp?'Temps écoulé, sans bonus':`Reste ${dur(q.dl-Date.now())}, bonus +50 %`)}
  if(q.type==='main'&&q.steps&&q.steps.length)sub.push(`${q.steps.filter(s=>s.d).length}/${q.steps.length} étapes`);
  return`<div class="q${doneToday?' done':''}${st.over>0?' late':''}" data-id="${esc(id)}" style="--cc:${cat[1]}">
@@ -282,9 +305,12 @@ function renderTop(){
  $('#nChest').textContent=p.chests||0;
  frameStyle($('#avbox'),p);
  drawAvatar($('#av'),p,S.me);
+ const pb=$('#pausebar');pb.hidden=!onPause();
+ if(onPause())pb.innerHTML=`<span>🏖️ <b>Mode vacances</b> depuis ${esc(new Date(pause().from).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}))} : rien ne prend de retard.</span><button class="btn pri" data-act="vacend">On est rentrés</button>`;
+ $('#bVac').textContent=onPause()?'En vacances':'Vacances';
  const w=wellbeing();
  $('#gval').textContent=w;$('#gfill').style.width=w+'%';
- $('#gtxt').textContent=w>=80?'Cocon serein : la maison respire.':w>=60?'Ça roule, quelques petites quêtes en attente.':w>=40?'Un peu de bazar, on s’y met ensemble ?':'Mode survie : une petite quête à la fois.';
+ $('#gtxt').textContent=onPause()?'En pause : la maison vous attend tranquillement.':w>=80?'Cocon serein : la maison respire.':w>=60?'Ça roule, quelques petites quêtes en attente.':w>=40?'Un peu de bazar, on s’y met ensemble ?':'Mode survie : une petite quête à la fois.';
 }
 function renderFeed(){
  const L=Object.values(S.logs).sort((a,b)=>b.at-a.at).slice(0,5);
@@ -417,11 +443,54 @@ async function openChest(){
  <div class="rowb" style="justify-content:center">${dup?'':`<button class="btn pri" data-act="equip-close" data-id="${it.id}">Équiper</button>`}${p.chests?'<button class="btn gold" data-act="again">Coffre suivant</button>':''}</div>`;
  const pv=player(S.me);pv.eq={...pv.eq,[it.s]:it.id};drawAvatar($('#lootav'),pv,S.me);
 }
+/* Retour de vacances : on décale ce qui attendait, de la durée de l'absence. */
+async function shiftFor(from,to){
+ const d=to-from;if(d<=0)return;
+ for(const[id,q]of Object.entries(S.quests)){
+  const q2=clean(q);let ch=false;
+  if(isRec(q)&&q.last&&q.last<from){q2.last=q.last+d;q2.realLast=q.realLast||q.last;ch=true}
+  if(q.type==='timed'&&q.dl&&!q.done&&q.dl>from){q2.dl=q.dl+d;ch=true}
+  if(ch)await W.q(id,q2);
+ }
+}
+async function startPause(from){
+ const p=pause();
+ try{await W.meta('pause',{from,by:S.me,past:(p.past||[]).slice(-20)});closeModal();toast('Bonnes vacances ! Le jeu est en pause.')}catch(e){toast('Impossible de lancer la pause : '+(e&&e.code||'erreur'))}
+}
+async function endPause(to,from=pause().from){
+ if(!from)return;to=Math.max(from,Math.min(to,Date.now()));
+ try{
+  await shiftFor(from,to);
+  await W.meta('pause',{from:null,by:S.me,past:[...(pause().past||[]),{from,to}].slice(-20)});
+  closeModal();banner('Bon retour !','Les quêtes reprennent là où vous les aviez laissées.',MEMBERS[S.me].color);
+ }catch(e){toast('Impossible de terminer la pause : '+(e&&e.code||'erreur'))}
+}
+function vacModal(){
+ const iso=t=>{const d=new Date(t);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+ const today=iso(Date.now());
+ if(onPause()){openModal(`<h2 id="mt">Mode vacances</h2><p>En pause depuis le ${esc(new Date(pause().from).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}))}${pause().by?` (lancé par ${esc(nm(pause().by))})`:''}.</p>
+  <form id="vacend"><label>Retour le <input type="date" name="to" value="${today}" max="${today}" min="${iso(pause().from)}"></label>
+  <div class="rowb"><button class="btn pri" type="submit">On est rentrés</button><button class="btn" type="button" data-act="close">Rester en pause</button></div></form>`);
+  $('#vacend').addEventListener('submit',e=>{e.preventDefault();const v=new FormData(e.target).get('to');const t=v===today?Date.now():new Date(v+'T00:00').getTime();endPause(t)});return}
+ openModal(`<h2 id="mt">Partir en vacances</h2>
+ <p>Le jeu se met en pause pour toute la maison : aucune quête ne prend de retard, la maison ne se salit plus et la série de chacun est gardée. Au retour, tout reprend là où vous l'aviez laissé.</p>
+ <p class="note">L'XP, les niveaux, les clés et les coffres ne bougent jamais. On peut toujours valider une quête pendant la pause.</p>
+ <form id="vacgo"><label>Départ le <input type="date" name="from" value="${today}" max="${today}"></label>
+ <label>Retour le <input type="date" name="to" max="${today}"> <small class="note">à remplir seulement si vous êtes déjà rentrés</small></label>
+ <div class="rowb"><button class="btn pri" type="submit">Mettre en pause</button><button class="btn" type="button" data-act="close">Annuler</button></div></form>`);
+ $('#vacgo').addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(e.target),f=fd.get('from'),t=fd.get('to');
+  const from=f===today?Date.now():new Date(f+'T00:00').getTime();
+  if(t){if(t<f){toast('Le retour doit être après le départ.');return}
+   const to=t===today?Date.now():new Date(t+'T00:00').getTime();
+   try{await W.meta('pause',{from:null,by:S.me,past:[...(pause().past||[]),{from,to}].slice(-20)})}catch(err){toast('Impossible : '+(err&&err.code||'erreur'));return}
+   await shiftFor(from,to);closeModal();toast('Absence enregistrée : les échéances sont décalées et la série est gardée.');return}
+  startPause(from)});
+}
 function duel(per,since){
  const ids=Object.keys(MEMBERS),L=Object.values(S.logs).filter(l=>l.at>=since);
  const top=(arr,key)=>{const c={};arr.forEach(l=>{const k=key(l);if(k)c[k]=(c[k]||0)+1});const e=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];return e?{k:e[0],n:e[1]}:null};
  const st=ids.map(id=>{const p=player(id),mine=L.filter(l=>l.m===id);return{id,p,lv:levelOf(p.xp),mine,xp:mine.reduce((a,l)=>a+(Number(l.xp)||0),0),fav:top(mine,l=>l.t),cat:top(mine,l=>CATS[l.c]?l.c:'autre'),
-  streak:p.streak.last===ymd(Date.now())||p.streak.last===ymd(Date.now()-DAY)?p.streak.n:0}});
+  streak:streakAlive(p.streak.last)?p.streak.n:0}});
  const rows=[
   ['Niveau',s=>s.lv,1],['XP au total',s=>s.p.xp,1],[per==='w'?'XP sur 7 jours':'XP sur 30 jours',s=>s.xp,1],[per==='w'?'Quêtes sur 7 jours':'Quêtes sur 30 jours',s=>s.mine.length,1],
   ['Série en cours',s=>s.streak,1,' j'],['Meilleure série',s=>s.p.streak.best||0,1,' j'],['Badges et trophées',s=>s.p.badges.length,1],['Objets gagnés',s=>s.p.inv.length,1],['Coffres à ouvrir',s=>s.p.chests||0,0]];
@@ -475,6 +544,7 @@ document.addEventListener('click',e=>{
  else if(a==='demo'){ls.set('qm.demo','1');hideGate();startLocal()}
  else if(a==='leavedemo'){ls.set('qm.demo','0');location.reload()}
  else if(a==='iam')pickMember(id);
+ else if(a==='vacend')endPause(Date.now());
  else if(a==='fxmode'){ls.set('qm.fx',id);setMode(id);if(S.refresh)S.refresh();burst(...originOf(b),2)}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(b)setLook(b.dataset.look,b.dataset.v)});
@@ -486,6 +556,7 @@ $('#addQ').addEventListener('click',()=>editModal(null));
 $('#bProf').addEventListener('click',profModal);
 $('#bChest').addEventListener('click',chestModal);
 $('#bStats').addEventListener('click',()=>statsModal('w'));
+$('#bVac').addEventListener('click',vacModal);
 $('#light').addEventListener('click',e=>{const b=e.target.closest('[data-l]');if(!b)return;S.light=b.dataset.l;$('#light').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));drawRoom()});
 
 /* ================= SPRITES ================= */

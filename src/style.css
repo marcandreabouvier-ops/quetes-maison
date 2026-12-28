@@ -153,3 +153,7 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 .chest canvas.glow{filter:drop-shadow(0 0 10px var(--glow)) drop-shadow(0 0 22px var(--glow));animation:sh .25s infinite}
 .tease{font-size:20px;margin:6px 0 0;animation:pulse .9s infinite}
 @media(prefers-reduced-motion:reduce){.banner{animation:none}}
+
+.pausebar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:12px;background:#fff4c9;border:2px solid #ffd76a;font-size:14px}
+.pausebar[hidden]{display:none}
+#modal form label{display:block;margin:8px 0}
