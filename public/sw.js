@@ -1,6 +1,6 @@
 // Service worker minimal : l'app s'ouvre même hors ligne.
 // Pages : réseau d'abord, cache en secours. Fichiers construits (noms avec empreinte) : cache d'abord.
-const CACHE = 'quetes-v2';
+const CACHE = 'quetes-v3';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
