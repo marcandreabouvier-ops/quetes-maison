@@ -1,6 +1,7 @@
 import './style.css';
 import { seedQuests } from './seed.js';
 import { burst, fireworks, floatText, buzz, banner, setMode } from './fx.js';
+import { drawBig } from './bigavatar.js';
 import { hasCloud, watchUser, signIn, signOutUser, cloudDb } from './firebase.js';
 
 const $=s=>document.querySelector(s);
@@ -369,8 +370,8 @@ function toast(msg,withUndo){const t=$('#toast');t.innerHTML=`<span>${esc(msg)}<
 function hideToast(){$('#toast').hidden=true}
 
 /* ---------- modales ---------- */
-function openModal(html){$('#mbody').innerHTML=html;$('#modal').hidden=false;S.refresh=null;setTimeout(()=>{const f=$('#mbody').querySelector('input,select,button');if(f)f.focus()},30)}
-function closeModal(){$('#modal').hidden=true;S.refresh=null}
+function openModal(html){$('#modal').classList.remove('tall');$('#mbody').innerHTML=html;$('#modal').hidden=false;S.refresh=null;setTimeout(()=>{const f=$('#mbody').querySelector('input,select,button');if(f)f.focus()},30)}
+function closeModal(){$('#modal').hidden=true;$('#modal').classList.remove('tall');S.refresh=null}
 function questModal(id){
  const q=S.quests[id];if(!q)return;
  const st=status(q),cat=CATS[q.c]||CATS.autre;
@@ -517,6 +518,71 @@ function vacModal(){
    await shiftFor(from,to);closeModal();toast('Absence enregistrée : les échéances sont décalées et la série est gardée.');return}
   startPause(from)});
 }
+/* ---------- Mon perso : grand avatar et soins ----------
+ Les soins sont personnels : hors XP du foyer, hors répartition. Ils remplissent la jauge « Allure ».
+ Avec le temps, cheveux et barbe repoussent et l'avatar est moins frais : chaque soin se voit aussitôt. */
+const CARE=[
+ {id:'douche',n:'Prendre une douche',d:'Frais pour la journée',a:5,ico:'🚿'},
+ {id:'rasage',n:'Se raser',d:'Barbe nette',a:5,ico:'🪒',who:['marc']},
+ {id:'visage',n:'Soin du visage',d:'Teint frais pour la journée',a:5,ico:'🧴',who:['guillemette']},
+ {id:'coiffeur',n:'Aller chez le coiffeur',d:'Coupe toute neuve',a:30,ico:'💈'},
+ {id:'pompes',n:'Faire 10 pompes',d:'Plus c’est régulier, plus il a la carrure',a:5,ico:'💪',multi:true},
+ {id:'marche',n:'Marcher 30 min',d:'Compte aussi pour la carrure',a:10,ico:'👟',multi:true}
+];
+const careFor=id=>CARE.filter(c=>!c.who||c.who.includes(id));
+const ALLURE=[0,30,80,150,250,400,600,850,1150,1500];
+const allureLv=a=>{let l=1;while(l<ALLURE.length&&a>=ALLURE[l])l++;return l};
+function careState(p,now=Date.now()){
+ const c=p.care||{},days=t=>t?(now-t)/DAY:Infinity;
+ const sh=days(c.rasage),hr=days(c.coiffeur),fr=Math.min(days(c.douche),days(c.visage));
+ const sport=(c.sport||[]).filter(t=>now-t<14*DAY).length;
+ return{
+  beard:sh<2?0:sh<4?1:sh<9?2:3,
+  hair:!c.coiffeur?1:hr<14?0:hr<35?1:hr<60?2:3,
+  fresh:fr<1?1:fr<2?.5:.1,
+  fit:sport>=8?2:sport>=3?1:0,sport,sh,hr,fr};
+}
+function careLabel(id,st){
+ const j=d=>d===Infinity?'jamais noté':d<1?'aujourd’hui':`il y a ${Math.floor(d)} j`;
+ return[
+  st.fresh>=1?'Tout frais':st.fresh>=.5?'Encore frais':'Pas très frais',
+  ...(id==='marc'?[['Rasé de près','Barbe naissante','Barbe de quelques jours','Grande barbe'][st.beard]]:[]),
+  ['Coupe toute fraîche','Coupe nette','Cheveux qui poussent','Crinière'][st.hair]+(st.hr!==Infinity?` (${j(st.hr)})`:''),
+  ['Carrure normale','Carrure affûtée','Carrure de héros'][st.fit]+` · ${st.sport} séance${st.sport>1?'s':''} en 14 j`];
+}
+function persoModal(who=S.me){
+ const draw=()=>{
+  const p=player(who),st=careState(p),a=p.allure||0,lv=allureLv(a),lo=ALLURE[lv-1]||0,hi=ALLURE[lv]||lo+500;
+  const mine=who===S.me,today=dayStart(Date.now());
+  $('#mbody').innerHTML=`<div class="perso"><h2 id="mt">${mine?'Mon perso':esc(nm(who))}</h2>
+  <div class="seg">${Object.entries(MEMBERS).map(([id,m])=>`<button data-act="perso" data-id="${id}" aria-pressed="${id===who}">${esc(m.name)}</button>`).join('')}</div>
+  <div class="bigav" style="--mc:${MEMBERS[who].color}"><canvas id="bigav" width="256" height="416" aria-label="Grand avatar de ${esc(nm(who))}"></canvas></div>
+  <div class="allure"><b>Allure ${lv}</b><span class="bar"><i style="width:${Math.round(100*Math.min(1,(a-lo)/(hi-lo)))}%"></i></span><small>${a-lo} / ${hi-lo}</small></div>
+  <p class="chips">${careLabel(who,st).map(t=>`<span>${esc(t)}</span>`).join('')}</p>
+  <h3>Prendre soin de ${mine?'moi':esc(nm(who))}</h3><p class="note" style="margin:0 0 6px">Personnel : ça ne compte pas dans la répartition du foyer.</p>
+  <div class="care">${careFor(who).map(c=>{const last=c.id==='pompes'||c.id==='marche'?(p.care?.[c.id]||0):(p.care?.[c.id]||0);const done=last>=today&&!c.multi;
+   return`<button class="cq${done?' done':''}" data-act="care" data-id="${c.id}" data-who="${who}"><span class="ico">${c.ico}</span><span><b>${esc(c.n)}</b><small>${esc(c.d)}${last?` · ${esc(ago(last))}`:''}</small></span><em>+${c.a}</em></button>`}).join('')}</div></div>`;
+  drawBig($('#bigav'),player(who).look,player(who).eq,MEMBERS[who].color,st,ITEMS);
+ };
+ openModal('');$('#modal').classList.add('tall');draw();S.refresh=draw;S.persoWho=who;
+}
+async function doCare(cid,who,el){
+ const c=CARE.find(x=>x.id===cid);if(!c)return;
+ if(S.mode==='db'&&!S.pOk){toast('Encore un instant, les profils se chargent.');return}
+ const p=player(who),now=Date.now(),before=careState(p,now),lv0=allureLv(p.allure||0);
+ p.care={...(p.care||{})};p.care[cid]=now;
+ if(cid==='pompes'||cid==='marche')p.care.sport=[...(p.care.sport||[]).filter(t=>now-t<30*DAY),now];
+ p.allure=(p.allure||0)+c.a;
+ try{await W.p(who,p)}catch(e){toast('Enregistrement impossible : '+(e&&e.code||'erreur'));return}
+ const after=careState(p,now),cv=$('#bigav');
+ const [x,y]=cv?originOf(cv):originOf(el);
+ burst(x,y-40,2,['#ffd34d','#ffffff',MEMBERS[who].color,'#8fd3ff']);floatText(...originOf(el),`+${c.a} allure`,'#ff8fc6',18);buzz(18);
+ if(cv){cv.classList.remove('glow');void cv.offsetWidth;cv.classList.add('glow')}
+ const ch=[];if(after.beard<before.beard)ch.push('barbe nette');if(after.hair<before.hair)ch.push('coupe neuve');if(after.fresh>before.fresh)ch.push('tout frais');if(after.fit>before.fit)ch.push('carrure en hausse');
+ const lv1=allureLv(p.allure);
+ if(lv1>lv0)setTimeout(()=>{fireworks(3,['#ff8fc6','#ffd34d']);banner(`Allure ${lv1} !`,who===S.me?'Tu as la classe.':`${nm(who)} a la classe.`,'#ff8fc6')},350);
+ else if(ch.length)toast(ch.join(', ')+' !');
+}
 function duel(per,since){
  const ids=Object.keys(MEMBERS),L=Object.values(S.logs).filter(l=>l.at>=since);
  const top=(arr,key)=>{const c={};arr.forEach(l=>{const k=key(l);if(k)c[k]=(c[k]||0)+1});const e=Object.entries(c).sort((a,b)=>b[1]-a[1])[0];return e?{k:e[0],n:e[1]}:null};
@@ -577,6 +643,8 @@ document.addEventListener('click',e=>{
  else if(a==='iam')pickMember(id);
  else if(a==='vacend')endPause(Date.now());
  else if(a==='relog')relogModal(id);
+ else if(a==='perso')persoModal(id);
+ else if(a==='care')doCare(id,b.dataset.who,b);
  else if(a==='relogok')reassign(b.dataset.lid,id);
  else if(a==='fxmode'){ls.set('qm.fx',id);setMode(id);if(S.refresh)S.refresh();burst(...originOf(b),2)}
 });
@@ -587,6 +655,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();hidePo
 $('#who').addEventListener('click',whoModal);
 $('#addQ').addEventListener('click',()=>editModal(null));
 $('#bProf').addEventListener('click',profModal);
+$('#bPerso').addEventListener('click',()=>persoModal());
 $('#bChest').addEventListener('click',chestModal);
 $('#bStats').addEventListener('click',()=>statsModal('w'));
 $('#bVac').addEventListener('click',vacModal);
