@@ -213,6 +213,7 @@ async function complete(id,el,who=S.me){
  const td=ymd(now);let streakUp=false;
  if(p.streak.last!==td){p.streak.n=streakAlive(p.streak.last,now)?p.streak.n+1:1;p.streak.last=td;p.streak.best=Math.max(p.streak.best||0,p.streak.n);streakUp=true}
  const sb=Math.min(.2,(p.streak.n-1)*.02);if(sb>0){mult+=sb;notes.push(`série de ${p.streak.n} j`)}
+ if(enForme(p,now)){mult+=FORME_BONUS;notes.push('en forme')}
  const crit=Math.random()<.1;if(crit){mult+=1;notes.push('coup critique')}
  let xp=Math.round((SZ[q.sz]?.xp||10)*mult);
  if(streakUp){xp+=10;notes.push('premier exploit du jour')}
@@ -330,6 +331,7 @@ function renderTop(){
  $('#wxp').style.width=Math.round(100*(p.xp-a)/(b-a))+'%';
  $('#wxpt').textContent=`${p.xp-a} / ${b-a} XP`;
  const k=p.keys||0,nt=todayLogs(S.me).length;
+ $('#wlvl').textContent+=enForme(p)?' · ⚡ en forme':'';
  $('#wkeys').innerHTML=`<span class="pips" aria-label="Clés : ${k} sur ${KEYS}">${Array.from({length:KEYS},(_,i)=>`<i class="${i<k?'on':''}"></i>`).join('')}</span> prochain coffre`;
  $('#wgoal').innerHTML=`<span class="ring${nt>=GOAL?' full':''}" style="--g:${Math.min(1,nt/GOAL)}"></span> objectif du jour ${Math.min(nt,GOAL)}/${GOAL}`;
  $('#nChest').textContent=p.chests||0;
@@ -530,6 +532,10 @@ const CARE=[
  {id:'marche',n:'Marcher 30 min',d:'Compte aussi pour la carrure',a:10,ico:'👟',multi:true}
 ];
 const careFor=id=>CARE.filter(c=>!c.who||c.who.includes(id));
+/* Bonus « En forme » : 2 soins différents dans la journée = +20 % d'XP sur les quêtes de la maison jusqu'à minuit. */
+const FORME=2,FORME_BONUS=.2;
+const careToday=(p,now=Date.now())=>{const t=dayStart(now),c=p.care||{};return CARE.filter(x=>(c[x.id]||0)>=t).length};
+const enForme=(p,now)=>careToday(p,now)>=FORME;
 const ALLURE=[0,30,80,150,250,400,600,850,1150,1500];
 const allureLv=a=>{let l=1;while(l<ALLURE.length&&a>=ALLURE[l])l++;return l};
 function careState(p,now=Date.now()){
@@ -559,6 +565,7 @@ function persoModal(who=S.me){
   <div class="bigav" style="--mc:${MEMBERS[who].color}"><canvas id="bigav" width="256" height="416" aria-label="Grand avatar de ${esc(nm(who))}"></canvas></div>
   <div class="allure"><b>Allure ${lv}</b><span class="bar"><i style="width:${Math.round(100*Math.min(1,(a-lo)/(hi-lo)))}%"></i></span><small>${a-lo} / ${hi-lo}</small></div>
   <p class="chips">${careLabel(who,st).map(t=>`<span>${esc(t)}</span>`).join('')}</p>
+  <div class="forme${enForme(p)?' on':''}">${enForme(p)?`<b>⚡ En forme !</b> +20 % d’XP sur les quêtes de la maison jusqu’à ce soir.`:`<b>⚡ En forme : ${careToday(p)}/${FORME}</b> Encore ${FORME-careToday(p)} soin${FORME-careToday(p)>1?'s':''} aujourd’hui pour +20 % d’XP sur les quêtes de la maison.`}</div>
   <h3>Prendre soin de ${mine?'moi':esc(nm(who))}</h3><p class="note" style="margin:0 0 6px">Personnel : ça ne compte pas dans la répartition du foyer.</p>
   <div class="care">${careFor(who).map(c=>{const last=c.id==='pompes'||c.id==='marche'?(p.care?.[c.id]||0):(p.care?.[c.id]||0);const done=last>=today&&!c.multi;
    return`<button class="cq${done?' done':''}" data-act="care" data-id="${c.id}" data-who="${who}"><span class="ico">${c.ico}</span><span><b>${esc(c.n)}</b><small>${esc(c.d)}${last?` · ${esc(ago(last))}`:''}</small></span><em>+${c.a}</em></button>`}).join('')}</div></div>`;
@@ -570,6 +577,7 @@ async function doCare(cid,who,el){
  const c=CARE.find(x=>x.id===cid);if(!c)return;
  if(S.mode==='db'&&!S.pOk){toast('Encore un instant, les profils se chargent.');return}
  const p=player(who),now=Date.now(),before=careState(p,now),lv0=allureLv(p.allure||0);
+ const ct0=careToday(p,now);
  p.care={...(p.care||{})};p.care[cid]=now;
  if(cid==='pompes'||cid==='marche')p.care.sport=[...(p.care.sport||[]).filter(t=>now-t<30*DAY),now];
  p.allure=(p.allure||0)+c.a;
@@ -580,6 +588,8 @@ async function doCare(cid,who,el){
  if(cv){cv.classList.remove('glow');void cv.offsetWidth;cv.classList.add('glow')}
  const ch=[];if(after.beard<before.beard)ch.push('barbe nette');if(after.hair<before.hair)ch.push('coupe neuve');if(after.fresh>before.fresh)ch.push('tout frais');if(after.fit>before.fit)ch.push('carrure en hausse');
  const lv1=allureLv(p.allure);
+ const formeOn=ct0<FORME&&careToday(p,now)>=FORME;
+ if(formeOn)setTimeout(()=>{fireworks(2,['#ffd34d','#5fcf8a']);banner('En forme !','+20 % d’XP sur les quêtes de la maison jusqu’à ce soir','#5fcf8a')},lv1>lv0?3300:350);
  if(lv1>lv0)setTimeout(()=>{fireworks(3,['#ff8fc6','#ffd34d']);banner(`Allure ${lv1} !`,who===S.me?'Tu as la classe.':`${nm(who)} a la classe.`,'#ff8fc6')},350);
  else if(ch.length)toast(ch.join(', ')+' !');
 }
@@ -601,7 +611,7 @@ function statsModal(per='w'){
  const since=dayStart(Date.now())-(per==='w'?6:29)*DAY;
  const L=Object.values(S.logs).filter(l=>l.at>=since);
  const ids=Object.keys(MEMBERS),tot={};ids.forEach(i=>tot[i]={n:0,xp:0});
- const byC={};for(const l of L){if(!tot[l.m])continue;tot[l.m].n++;tot[l.m].xp+=Number(l.xp)||0;const c=CATS[l.c]?l.c:'autre';byC[c]=byC[c]||{};byC[c][l.m]=(byC[c][l.m]||0)+(Number(l.xp)||0)}
+ const byC={};for(const l of L){if(!tot[l.m])continue;const w=SZ[l.sz]?.xp||Number(l.xp)||0;tot[l.m].n++;tot[l.m].xp+=w;const c=CATS[l.c]?l.c:'autre';byC[c]=byC[c]||{};byC[c][l.m]=(byC[c][l.m]||0)+w}
  const all=ids.reduce((a,i)=>a+tot[i].xp,0);
  const pc=i=>all?Math.round(100*tot[i].xp/all):0;
  const split=(o,sum)=>ids.map(i=>{const w=sum?100*(o[i]||0)/sum:0;return w?`<i style="width:${w}%;background:${MEMBERS[i].color}">${w>=18?Math.round(w)+' %':''}</i>`:''}).join('');
