@@ -157,3 +157,5 @@ body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-i
 .pausebar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border-radius:12px;background:#fff4c9;border:2px solid #ffd76a;font-size:14px}
 .pausebar[hidden]{display:none}
 #modal form label{display:block;margin:8px 0}
+.link{background:none;border:0;padding:0 2px;color:#5b6bd6;text-decoration:underline;font:inherit;font-size:13px;cursor:pointer;margin-left:auto}
+.hist li{display:flex;gap:6px;align-items:baseline}

@@ -201,10 +201,10 @@ const POWER={S:1,M:2,L:3,XL:4};
 const KEYS=5,GOAL=3;
 const todayLogs=(m,now=Date.now())=>Object.values(S.logs).filter(l=>l.m===m&&l.at>=dayStart(now));
 function originOf(el){if(el&&el.getBoundingClientRect){const r=el.getBoundingClientRect();if(r.width)return[r.left+r.width/2,r.top+r.height/2]}return[innerWidth/2,innerHeight/2]}
-async function complete(id,el){
+async function complete(id,el,who=S.me){
  const q=S.quests[id];if(!q)return;
  if(S.mode==='db'&&!S.pOk){toast('Encore un instant, les profils se chargent.');return}
- const me=S.me,now=Date.now(),[ox,oy]=originOf(el);
+ const me=MEMBERS[who]?who:S.me,forOther=me!==S.me,now=Date.now(),[ox,oy]=originOf(el);
  const had=!!S.players[me],p0=S.players[me];
  const p=player(me);
  let mult=1;const notes=[];
@@ -232,7 +232,7 @@ async function complete(id,el){
  S.undo={qid:id,q:clean(q),pid:me,p:had?clean(p0):null,lid};
  const dueBefore=dayQuestsLeft();
  try{
-  await W.q(id,q2);await W.p(me,p);await W.log(lid,{q:id,t:q.t,m:me,xp,at:now,z:q.z||'',c:q.c||'autre',sz:q.sz||'S'});
+  await W.q(id,q2);await W.p(me,p);await W.log(lid,{q:id,t:q.t,m:me,xp,at:now,z:q.z||'',c:q.c||'autre',sz:q.sz||'S',...(forOther?{by:S.me}:{})});
  }catch(e){toast('Enregistrement impossible : '+(e&&e.code||'erreur'));return}
  sparkle(q.z);
  /* effets : plus la quête est grosse, plus ça éclate */
@@ -241,10 +241,10 @@ async function complete(id,el){
  floatText(ox,oy-18,`+${xp} XP`,'#ffc94a',18+pw*3);
  if(crit)setTimeout(()=>floatText(ox,oy-48,'Coup critique ×2 !','#ff7a59',22),180);
  buzz(crit||pw>=3?[20,40,30]:18);
- pulse('#wxp');pulse('#av');
- if(ch){setTimeout(()=>{const b=$('#bChest');floatText(...originOf(b),`+${ch} coffre${ch>1?'s':''}`,'#ffc94a',20);pulse('#bChest')},500)}
+ if(!forOther){pulse('#wxp');pulse('#av')}
+ if(ch&&!forOther){setTimeout(()=>{const b=$('#bChest');floatText(...originOf(b),`+${ch} coffre${ch>1?'s':''}`,'#ffc94a',20);pulse('#bChest')},500)}
  const big=[];
- if(lv1>lv0)big.push(()=>{fireworks(5);buzz([30,60,30,60,60]);banner(`Niveau ${lv1} !`,'Un coffre t’attend.','#ffc94a')});
+ if(lv1>lv0)big.push(()=>{fireworks(5);buzz([30,60,30,60,60]);banner(forOther?`${nm(me)} passe niveau ${lv1} !`:`Niveau ${lv1} !`,forOther?'Un coffre l’attend.':'Un coffre t’attend.','#ffc94a')});
  if(nb.length)big.push(()=>{fireworks(2,['#b26bff','#ffc94a']);banner(nb.length>1?'Badges débloqués':'Badge débloqué',nb.map(b=>b.n).join(', '),'#b26bff')});
  if(goal)big.push(()=>{fireworks(3,['#5fcf8a','#ffc94a']);banner('Objectif du jour atteint',`${GOAL} quêtes, +20 XP de bonus`,'#5fcf8a')});
  if(dueBefore>0&&dayQuestsLeft()===0)big.push(()=>{fireworks(7);buzz([40,60,40,60,80]);banner('Journée parfaite !','Toutes les quêtes du jour sont faites.','#ff8fc6',3200)});
@@ -255,6 +255,35 @@ async function complete(id,el){
 }
 function dayQuestsLeft(){const td=dayStart(Date.now());return active().filter(([,q])=>isRec(q)&&status(q).due&&!(q.last&&q.last>=td)).length}
 function pulse(sel){const e=$(sel);if(!e)return;e.classList.remove('pulse');void e.offsetWidth;e.classList.add('pulse')}
+/* Changer qui a fait une quête déjà validée : l'XP, la clé et le compteur passent à l'autre. */
+function relogModal(lid){
+ const l=S.logs[lid];if(!l)return;
+ openModal(`<h2 id="mt">Qui a fait « ${esc(l.t)} » ?</h2><p class="note">${esc(new Date(l.at).toLocaleString('fr-FR',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'}))} · +${Number(l.xp)||0} XP</p>
+ <div class="pick">${Object.entries(MEMBERS).map(([id,m])=>`<button data-act="relogok" data-id="${id}" data-lid="${esc(lid)}" aria-pressed="${id===l.m}"><canvas width="30" height="26" data-av="${id}"></canvas>${esc(m.name)}</button>`).join('')}</div>
+ <p class="note">Les ${Number(l.xp)||0} XP, la clé et la quête dans la répartition passent à la personne choisie.</p>`);
+ $('#mbody').querySelectorAll('[data-av]').forEach(c=>drawAvatar(c,player(c.dataset.av),c.dataset.av));
+}
+async function reassign(lid,to){
+ const l=S.logs[lid];if(!l||!MEMBERS[to])return;
+ if(l.m===to){closeModal();return}
+ if(S.mode==='db'&&!S.pOk){toast('Encore un instant, les profils se chargent.');return}
+ const from=l.m,xp=Number(l.xp)||0,pf=player(from),pt=player(to);
+ pf.xp=Math.max(0,pf.xp-xp);pf.stats.n=Math.max(0,pf.stats.n-1);if(l.z&&pf.stats.z[l.z])pf.stats.z[l.z]--;pf.keys=Math.max(0,(pf.keys||0)-1);
+ const lv0=levelOf(pt.xp);pt.xp+=xp;let ch=levelOf(pt.xp)-lv0;
+ pt.stats.n++;if(l.z)pt.stats.z[l.z]=(pt.stats.z[l.z]||0)+1;
+ pt.keys=(pt.keys||0)+1;if(pt.keys>=KEYS){pt.keys=0;ch++}
+ pt.chests+=ch;
+ const nb=BADGES.filter(b=>!pt.badges.includes(b.id)&&b.f(pt));pt.badges.push(...nb.map(b=>b.id));
+ const q=S.quests[l.q];
+ try{
+  await W.p(from,pf);await W.p(to,pt);await W.log(lid,{...l,m:to,by:S.me});
+  if(q){const q2=clean(q);let c=false;
+   if(isRec(q)&&q.last===l.at){q2.lastBy=to;c=true}
+   if(q.done&&q.doneAt===l.at){q2.doneBy=to;c=true}
+   if(c)await W.q(l.q,q2)}
+ }catch(e){toast('Changement impossible : '+(e&&e.code||'erreur'));return}
+ closeModal();toast(`C’est noté : « ${l.t} » compte pour ${nm(to)} (+${xp} XP${ch?`, +${ch} coffre${ch>1?'s':''}`:''}).`);
+}
 async function undo(){
  const u=S.undo;if(!u)return;S.undo=null;hideToast();
  try{await W.q(u.qid,u.q);if(u.p)await W.p(u.pid,u.p);else if(S.db)await S.db.doc('players/'+u.pid).delete();else{delete S.players[u.pid];saveLocal()}await W.logdel(u.lid)}catch(e){toast('Annulation impossible.')}
@@ -313,8 +342,8 @@ function renderTop(){
  $('#gtxt').textContent=onPause()?'En pause : la maison vous attend tranquillement.':w>=80?'Cocon serein : la maison respire.':w>=60?'Ça roule, quelques petites quêtes en attente.':w>=40?'Un peu de bazar, on s’y met ensemble ?':'Mode survie : une petite quête à la fois.';
 }
 function renderFeed(){
- const L=Object.values(S.logs).sort((a,b)=>b.at-a.at).slice(0,5);
- $('#feed').innerHTML=L.length?L.map(l=>`<li><span class="dot" style="background:${MEMBERS[l.m]?.color||'#999'}"></span><span><b>${esc(nm(l.m))}</b> · ${esc(l.t)} · +${Number(l.xp)||0} XP · ${esc(ago(l.at))}</span></li>`).join(''):'<li class="note">Rien pour l’instant. La première quête validée apparaîtra ici.</li>';
+ const L=Object.entries(S.logs).map(([lid,l])=>({...l,lid})).sort((a,b)=>b.at-a.at).slice(0,5);
+ $('#feed').innerHTML=L.length?L.map(l=>`<li><span class="dot" style="background:${MEMBERS[l.m]?.color||'#999'}"></span><span><b>${esc(nm(l.m))}</b> · ${esc(l.t)} · +${Number(l.xp)||0} XP · ${esc(ago(l.at))}</span><button class="link" data-act="relog" data-id="${esc(l.lid)}" aria-label="Changer qui a fait ${esc(l.t)}">changer</button></li>`).join(''):'<li class="note">Rien pour l’instant. La première quête validée apparaîtra ici.</li>';
 }
 function frameStyle(el,p){const f=ITEMS.find(i=>i.id===p.eq.frame);el.style.borderColor=f?f.c:'transparent';el.style.background=f&&f.id==='f_rainbow'?'linear-gradient(135deg,#ffd1e3,#d7f0ff,#e4ffd6)':''}
 function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refresh)S.refresh();maybeWelcome()}
@@ -322,13 +351,15 @@ function renderAll(){renderLists();renderTop();renderFeed();drawRoom();if(S.refr
 function maybeWelcome(){
  if(S.welcomed||!S.pOk||!S.lOk||!S.me||S.mode==='wait')return;S.welcomed=true;
  const key='qm.seen.'+S.me,seen=+(ls.get(key)||0),now=Date.now();ls.set(key,String(now));
- const other=seen?Object.values(S.logs).filter(l=>l.m!==S.me&&l.at>seen):[];
+ const other=seen?Object.values(S.logs).filter(l=>l.m!==S.me&&l.by!==S.me&&l.at>seen):[];
+ const forMe=seen?Object.values(S.logs).filter(l=>l.m===S.me&&l.by&&l.by!==S.me&&l.at>seen):[];
  setTimeout(()=>{
   if(other.length){const by={};other.forEach(l=>{by[l.m]=by[l.m]||{n:0,xp:0};by[l.m].n++;by[l.m].xp+=Number(l.xp)||0});
    const [m,v]=Object.entries(by).sort((a,b)=>b[1].n-a[1].n)[0];
    banner(`${nm(m)} a assuré !`,`${v.n} quête${v.n>1?'s':''} depuis ta dernière visite · +${v.xp} XP`,MEMBERS[m]?.color||'#ffc94a',3400)}
-  const p=player(S.me);
-  if(p.chests>0)setTimeout(()=>{if($('#modal').hidden)chestModal()},other.length?3500:400);
+  if(forMe.length)setTimeout(()=>banner(`${nm(forMe[0].by)} a noté ${forMe.length} quête${forMe.length>1?'s':''} pour toi`,`+${forMe.reduce((a,l)=>a+(Number(l.xp)||0),0)} XP sur ton compte`,MEMBERS[S.me].color,3400),other.length?3500:0);
+  const p=player(S.me),wait=(other.length?3500:0)+(forMe.length?3500:0);
+  if(p.chests>0)setTimeout(()=>{if($('#modal').hidden)chestModal()},wait||400);
  },500);
 }
 
@@ -343,7 +374,7 @@ function closeModal(){$('#modal').hidden=true;S.refresh=null}
 function questModal(id){
  const q=S.quests[id];if(!q)return;
  const st=status(q),cat=CATS[q.c]||CATS.autre;
- const hist=Object.values(S.logs).filter(l=>l.q===id).sort((a,b)=>b.at-a.at).slice(0,6);
+ const hist=Object.entries(S.logs).map(([lid,l])=>({...l,lid})).filter(l=>l.q===id).sort((a,b)=>b.at-a.at).slice(0,6);
  const steps=q.type==='main'&&q.steps&&q.steps.length?`<h3>Étapes</h3><div class="steps">${q.steps.map((s,i)=>`<label><input type="checkbox" data-step="${i}" ${s.d?'checked':''}> ${esc(s.t)}</label>`).join('')}</div>`:'';
  const info=[TYPES[q.type],SZ[q.sz]?.l+' · +'+(SZ[q.sz]?.xp||10)+' XP',cat[0],ZONES[q.z]||'',recText(q)].filter(Boolean);
  let when='';
@@ -351,8 +382,8 @@ function questModal(id){
  if(q.type==='timed'&&q.dl)when=st.exp?'Le temps est écoulé : elle rapporte encore l’XP, sans bonus.':`Échéance : ${new Date(q.dl).toLocaleString('fr-FR',{weekday:'long',day:'numeric',month:'long',hour:'2-digit',minute:'2-digit'})}. Bonus +50 % si elle est finie à temps.`;
  if(q.done)when=`Terminée par ${nm(q.doneBy)} ${ago(q.doneAt)}.`;
  openModal(`<h2 id="mt">${esc(q.t)}</h2><p class="note">${esc(info.join(' · '))}</p><p>${esc(when)}</p>${steps}
- <h3>Historique</h3>${hist.length?`<ul class="hist">${hist.map(l=>`<li>${esc(nm(l.m))}, ${esc(new Date(l.at).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}, +${Number(l.xp)||0} XP</li>`).join('')}</ul>`:'<p class="note">Pas encore faite sur les 40 derniers jours.</p>'}
- <div class="rowb">${q.done||(isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q))?'':`<button class="btn pri" data-act="domodal" data-id="${esc(id)}">${isRec(q)&&q.last>=dayStart(Date.now())?'Refaire':'Valider'} pour ${esc(nm(S.me))}</button>`}<button class="btn" data-act="edit" data-id="${esc(id)}">Modifier</button><button class="btn ghost" data-act="del" data-id="${esc(id)}">Supprimer</button></div>`);
+ <h3>Historique</h3>${hist.length?`<ul class="hist">${hist.map(l=>`<li><span>${esc(nm(l.m))}${l.by&&l.by!==l.m?` <small class="note">(noté par ${esc(nm(l.by))})</small>`:''}, ${esc(new Date(l.at).toLocaleString('fr-FR',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}))}, +${Number(l.xp)||0} XP</span> <button class="link" data-act="relog" data-id="${esc(l.lid)}">changer</button></li>`).join('')}</ul>`:'<p class="note">Pas encore faite sur les 40 derniers jours.</p>'}
+ <div class="rowb">${q.done||(isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q))?'':Object.keys(MEMBERS).sort((a,b)=>(b===S.me)-(a===S.me)).map((m,k)=>`<button class="btn ${k?'':'pri'}" data-act="domodal" data-id="${esc(id)}" data-who="${m}">${k?'':(isRec(q)&&q.last>=dayStart(Date.now())?'Refaire':'Valider')+' '}pour ${esc(m===S.me?'moi':nm(m))}</button>`).join('')}<button class="btn" data-act="edit" data-id="${esc(id)}">Modifier</button><button class="btn ghost" data-act="del" data-id="${esc(id)}">Supprimer</button></div>`);
  $('#mbody').querySelectorAll('[data-step]').forEach(c=>c.addEventListener('change',()=>{const q2=clean(S.quests[id]);q2.steps[+c.dataset.step].d=c.checked;W.q(id,q2)}));
 }
 function toLocalInput(t){if(!t)return'';const d=new Date(t),p=n=>String(n).padStart(2,'0');return`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`}
@@ -526,7 +557,7 @@ document.addEventListener('click',e=>{
  const a=b.dataset.act,card=b.closest('[data-id]'),id=b.dataset.id||(card&&card.dataset.id);
  if(a==='do'){const q=S.quests[id];if(q&&isRec(q)&&q.last>=dayStart(Date.now())&&!isMulti(id,q)){questModal(id);return}hidePop();complete(id,b)}
  else if(a==='open'){hidePop();questModal(id)}
- else if(a==='domodal'){closeModal();complete(id,b)}
+ else if(a==='domodal'){closeModal();complete(id,b,b.dataset.who)}
  else if(a==='edit')editModal(id);
  else if(a==='del')delModal(id);
  else if(a==='delok'){W.qdel(id).then(()=>{closeModal();toast('Quête supprimée.')}).catch(()=>toast('Suppression impossible.'))}
@@ -545,6 +576,8 @@ document.addEventListener('click',e=>{
  else if(a==='leavedemo'){ls.set('qm.demo','0');location.reload()}
  else if(a==='iam')pickMember(id);
  else if(a==='vacend')endPause(Date.now());
+ else if(a==='relog')relogModal(id);
+ else if(a==='relogok')reassign(b.dataset.lid,id);
  else if(a==='fxmode'){ls.set('qm.fx',id);setMode(id);if(S.refresh)S.refresh();burst(...originOf(b),2)}
 });
 document.addEventListener('click',e=>{const b=e.target.closest('[data-look]');if(b)setLook(b.dataset.look,b.dataset.v)});
